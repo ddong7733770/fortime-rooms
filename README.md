@@ -13,7 +13,7 @@ npx wrangler login
 npm run deploy
 ```
 
-끝나면 `https://fortime-rooms-test.<계정 이름>.workers.dev` 주소가 나옵니다. fortime.kr에는 영향이 없습니다.
+끝나면 `https://fortime-rooms.<계정 이름>.workers.dev` 주소가 나옵니다. fortime.kr에는 영향이 없습니다.
 
 ## 내 컴퓨터에서 보기
 
