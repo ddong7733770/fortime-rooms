@@ -1,0 +1,77 @@
+// 방의 규칙을 한곳에 모았습니다. 숫자를 바꾸고 싶으면 여기만 고치면 됩니다.
+export const DAY = 86400000;
+export const KST = 9 * 3600000;
+export const RULES = {
+  maxDays: 90, // 마감일은 오늘부터 최대 며칠
+  celebrateDays: 7, // 달성(또는 마감) 뒤 방을 열어 두는 기간
+  editHours: 24, // 본인 기록을 지울 수 있는 시간
+  backDays: 6, // 며칠 전 기록까지 넣을 수 있는지
+  bigShare: 0.3, // 한 번에 목표의 이 비율을 넘으면 되묻기
+  nameMax: 20, nickMax: 10, noteMax: 30,
+};
+// 저장은 항상 정수로 합니다. 거리는 m, 시간은 분, 횟수는 그대로.
+export const UNITS = {
+  km: { base: 1000, dayMax: 100000, goalMax: 100000 * 1000 },
+  hour: { base: 60, dayMax: 720, goalMax: 100000 * 60 },
+  count: { base: 1, dayMax: null, goalMax: 10000000 },
+};
+export const COUNT_WORDS = ['회', '층', '권', '쪽', '개'];
+export const TOPICS = ['달리기', '걷기', '독서', '공부', '봉사활동', '계단 오르기', '기타'];
+
+export const dayOf = (ms) => new Date(ms + KST).toISOString().slice(0, 10);
+export const startOf = (day) => Date.parse(day + 'T00:00:00Z') - KST;
+export const isDay = (s) => typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(Date.parse(s)) && new Date(Date.parse(s)).toISOString().slice(0, 10) === s;
+
+export function phaseOf(room, now) {
+  const end = startOf(room.endDay) + DAY;
+  if (room.doneAt) return now >= room.doneAt + RULES.celebrateDays * DAY ? 'closed' : 'done';
+  if (now >= end) return now >= end + RULES.celebrateDays * DAY ? 'closed' : 'ended';
+  return 'open';
+}
+export function closeTime(room) {
+  return (room.doneAt || startOf(room.endDay) + DAY) + RULES.celebrateDays * DAY;
+}
+
+const BAD = ['시발', '씨발', '병신', '개새끼', '좆', '지랄', '느금마', 'fuck', 'shit'];
+const CONTACT = /(https?:|www\.|\.(com|net|kr|io|me)\b|@[a-z0-9_.]{3,}|open\.kakao|0\d{1,2}[-.\s]?\d{3,4}[-.\s]?\d{4})/i;
+export function cleanText(v, max, label, required = true) {
+  const s = typeof v === 'string' ? v.normalize('NFC').replace(/[\p{Cc}\p{Cf}]/gu, '').replace(/\s+/g, ' ').trim() : '';
+  if (required && !s) throw new Problem(`${label}을 적어 주세요`);
+  if ([...s].length > max) throw new Problem(`${max}자까지 적을 수 있어요 (${label})`);
+  if (CONTACT.test(s)) throw new Problem('연락처나 링크는 적을 수 없어요');
+  const flat = s.toLowerCase().replace(/[\s.\-_*]/g, '');
+  if (BAD.some((w) => flat.includes(w))) throw new Problem('다른 말로 바꿔 주세요');
+  return s;
+}
+export class Problem extends Error { constructor(m, status = 400) { super(m); this.status = status; } }
+
+export function checkRoom(b, now) {
+  const unit = UNITS[b.unit]; if (!unit) throw new Problem('단위를 골라 주세요');
+  const name = cleanText(b.name, RULES.nameMax, '방 이름');
+  const host = cleanText(b.nick, RULES.nickMax, '닉네임');
+  const topic = TOPICS.includes(b.topic) ? b.topic : '기타';
+  const goal = b.goal;
+  if (!Number.isInteger(goal) || goal < unit.base || goal > unit.goalMax) throw new Problem('목표 숫자를 확인해 주세요');
+  if (!isDay(b.endDay)) throw new Problem('마감일을 골라 주세요');
+  const today = dayOf(now), last = dayOf(now + RULES.maxDays * DAY);
+  if (b.endDay < today) throw new Problem('마감일은 오늘부터 고를 수 있어요');
+  if (b.endDay > last) throw new Problem(`마감일은 ${RULES.maxDays}일 안에서 고를 수 있어요`);
+  let word = '', dayMax = unit.dayMax;
+  if (b.unit === 'count') {
+    if (!COUNT_WORDS.includes(b.word)) throw new Problem('세는 말을 골라 주세요');
+    word = b.word; dayMax = b.dayMax;
+    if (!Number.isInteger(dayMax) || dayMax < 1 || dayMax > unit.goalMax) throw new Problem('하루 상한을 확인해 주세요');
+  }
+  return { name, host, topic, unit: b.unit, word, goal, dayMax, endDay: b.endDay };
+}
+export function checkRecord(b, room, now) {
+  const nick = cleanText(b.nick, RULES.nickMax, '닉네임');
+  const note = cleanText(b.note ?? '', RULES.noteMax, '한마디', false);
+  if (!Number.isInteger(b.amount) || b.amount < 1) throw new Problem('보탤 양을 확인해 주세요');
+  if (!isDay(b.day)) throw new Problem('날짜를 확인해 주세요');
+  const today = dayOf(now);
+  if (b.day > today) throw new Problem('앞으로 할 일은 아직 보탤 수 없어요');
+  if (b.day < dayOf(now - RULES.backDays * DAY) || b.day < dayOf(room.createdAt)) throw new Problem('너무 지난 날짜예요');
+  if (typeof b.id !== 'string' || !/^[0-9a-f-]{36}$/.test(b.id)) throw new Problem('다시 시도해 주세요');
+  return { id: b.id, nick, note, amount: b.amount, day: b.day };
+}
