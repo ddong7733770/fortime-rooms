@@ -1,6 +1,6 @@
 import { DurableObject } from 'cloudflare:workers';
-import { RULES, Problem, checkHealth, checkRecord, checkRoom, closeTime, dayOf, metricOf, phaseOf } from './rules.js';
-import { Account, Keys, account, auth, leave, loginReady, signOut, whoIs } from './account.js';
+import { RULES, SHORTCUT, Problem, readShortcut, checkHealth, checkRecord, checkRoom, closeTime, dayOf, metricOf, phaseOf } from './rules.js';
+import { Account, Keys, account, auth, leave, loginReady, newCode, readCode, signOut, whoIs } from './account.js';
 export { Account, Keys };
 
 const ALPHABET = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ'; // 0·O, 1·I처럼 헷갈리는 글자는 뺐습니다
@@ -127,7 +127,7 @@ export class Room extends DurableObject {
       const own = id && r.member === id, host = id && room.hostId === id;
       if (!own && !host) throw new Problem('내 기록만 지울 수 있어요', 403);
       if (own && !host && now - r.at > RULES.editHours * 3600000) throw new Problem(`기록은 ${RULES.editHours}시간 안에만 지울 수 있어요`, 403);
-      if (r.src === 'health') this.sql.exec('UPDATE members SET linked = NULL WHERE id = ?', r.member); // 지운 기록이 다시 생기지 않게 연결도 끕니다
+      if (r.src !== 'hand') this.sql.exec('UPDATE members SET linked = NULL WHERE id = ?', r.member); // 지운 기록이 다시 생기지 않게 연결도 끕니다
       this.sql.exec('DELETE FROM cheers WHERE record = ?', recordId);
       this.sql.exec('DELETE FROM records WHERE id = ?', recordId);
       await this.settle(room, now);
@@ -154,20 +154,22 @@ export class Room extends DurableObject {
       return this.publish(this.need(), now, who);
     });
   }
-  async health(body, who) {
+  async health(body, who, src = 'health') {
     return this.guard(async () => {
       const now = this.now(), room = this.need(), id = this.member(who), m = id && this.one('SELECT linked FROM members WHERE id = ?', id);
       if (!m?.linked) throw new Problem('건강 앱 연결을 먼저 켜 주세요', 409);
       if (phaseOf(room, now) === 'closed') throw new Problem('닫힌 방이에요', 409);
+      if (src === 'short' && room.only) throw new Problem('이 방은 건강 앱 기록만 받아서 단축어로 보탤 수 없어요', 403);
       let changed = false;
       for (const [day, value] of checkHealth(body, room, m.linked, now)) {
         const rid = `auto:${id}:${day}`, was = this.one('SELECT amount FROM records WHERE id = ?', rid);
         const hand = this.one("SELECT COALESCE(SUM(amount), 0) AS s FROM records WHERE member = ? AND day = ? AND src = 'hand'", id, day).s;
-        const amount = Math.max(0, Math.min(value, room.dayMax) - hand); // 같은 날 직접 적은 양과 겹치지 않게 뺍니다
+        let amount = Math.max(0, Math.min(value, room.dayMax) - hand); // 같은 날 직접 적은 양과 겹치지 않게 뺍니다
+        if (src === 'short') amount = Math.max(amount, was?.amount || 0); // 단축어는 하루의 일부만 보낼 수 있어 줄이지 않습니다
         if ((was?.amount || 0) === amount) continue;
         changed = true;
         if (!amount) { this.sql.exec('DELETE FROM cheers WHERE record = ?', rid); this.sql.exec('DELETE FROM records WHERE id = ?', rid); }
-        else this.sql.exec("INSERT INTO records (id, member, amount, day, note, at, src) VALUES (?, ?, ?, ?, '', ?, 'health') ON CONFLICT (id) DO UPDATE SET amount = excluded.amount", rid, id, amount, day, now);
+        else this.sql.exec("INSERT INTO records (id, member, amount, day, note, at, src) VALUES (?, ?, ?, ?, '', ?, ?) ON CONFLICT (id) DO UPDATE SET amount = excluded.amount, src = excluded.src", rid, id, amount, day, now, src);
       }
       if (!changed) return { room: this.view(room, now), me: this.me(room, who) };
       await this.settle(room, now);
@@ -242,6 +244,26 @@ async function shell(req, env, meta) {
     .transform(new Response(res.body, { status: meta.status || 200, headers: h }));
 }
 
+// 아이폰 단축어가 부르는 주소. 답은 단축어 알림에 그대로 보이는 글자입니다
+async function shortcut(req, env) {
+  const text = (t, status = 200) => new Response(t, { status, headers: { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' } });
+  try {
+    if (req.method !== 'POST') throw new Problem('단축어의 방법을 POST로 바꿔 주세요', 405);
+    const ip = req.headers.get('cf-connecting-ip') || 'local';
+    if (!(await env.WRITE_LIMIT.limit({ key: 'in:' + ip })).success) throw new Problem('조금 쉬었다가 다시 시도해 주세요', 429);
+    if (Number(req.headers.get('content-length') || 0) > 600000) throw new Problem('기록이 너무 많아요. 시작일을 최근 2일로 줄여 주세요', 413);
+    let b; try { b = JSON.parse(await req.text()); } catch { /* 아래에서 처리 */ }
+    if (!b || typeof b !== 'object' || Array.isArray(b)) throw new Problem('요청 본문을 JSON으로 바꿔 주세요');
+    const c = readCode(b.code); if (!c) throw new Problem('code 칸에 연결 코드를 그대로 붙여 넣어 주세요', 401);
+    const me = await account(env, c.id).check(c.metric, await hash(c.code)); if (!me) throw new Problem('연결이 꺼졌거나 새 코드로 바뀌었어요. 방에서 다시 연결해 주세요', 401);
+    const days = readShortcut(b, c.metric); if (!days.length) return text('아직 보탤 기록이 없어요');
+    const who = { key: 'u:' + c.id, device: null, user: true }, room = env.ROOMS.get(env.ROOMS.idFromName(me.room)), before = await room.read(who);
+    const r = await room.health({ days }, who, 'short'); if (!r.ok) throw new Problem(r.error, r.status);
+    const v = r.data.room, more = r.data.me.mine - (before.data?.me?.mine || 0);
+    return text(`${v.name}: ${more > 0 ? `${say(more, v.unit, v.word)} 보탰어요` : '새로 보탤 기록이 없어요'}. 지금 ${say(v.total, v.unit, v.word)}`);
+  } catch (e) { if (e instanceof Problem) return text(e.message, e.status); console.error(e); return text('잠시 문제가 생겼어요. 조금 뒤에 다시 해 주세요', 500); }
+}
+
 export default {
   async fetch(req, env) {
     const url = new URL(req.url), parts = url.pathname.split('/').filter(Boolean);
@@ -258,6 +280,7 @@ export default {
         // 진행률이 바뀌면 이미지 주소도 바뀌어 카카오톡에 새 그림이 나옵니다
         return shell(req, env, { title: room.name, text: cardText(room), image: `${url.origin}/og/${pct}.png`, url: `${url.origin}/r/${id}`, private: true });
       }
+      if (parts[1] === 'in' && parts.length === 2) return await shortcut(req, env);
       if (parts[1] !== 'rooms' && parts[1] !== 'me') throw new Problem('없는 주소예요', 404);
       const write = req.method !== 'GET';
       if (write) {
@@ -312,6 +335,18 @@ export default {
       else if (m === 'POST 4 records') { r = await room.add(await body(), who); if (r.ok && member) await account(env, member.id).visit(id, r.data.room.name); }
       else if (m === 'DELETE 5 records') r = await room.remove(decodeURIComponent(parts[4]), who);
       else if (m === 'POST 6 records cheer') r = await room.cheer(decodeURIComponent(parts[4]), who);
+      else if (m === 'POST 4 shortcut') {
+        if (!member) throw new Problem('카카오로 시작하면 연결할 수 있어요', 401);
+        const v = await room.card(), me = account(env, member.id); if (!v) throw new Problem('방을 찾을 수 없어요', 404);
+        if (!SHORTCUT.includes(v.metric)) throw new Problem('이 방은 단축어로 연결할 수 없어요');
+        if (v.only) throw new Problem('건강 앱 기록만 받는 방은 단축어로 연결할 수 없어요', 403);
+        r = await room.link(true, who, member.nick);
+        if (r.ok) {
+          const old = await me.link(v.metric, id), code = newCode(member.id, v.metric); await me.code(v.metric, await hash(code)); await me.visit(id, v.name);
+          if (old && old !== id) await env.ROOMS.get(env.ROOMS.idFromName(old)).link(false, { ...who, device: null });
+          r.data = { ...r.data, code };
+        }
+      }
       else if (m === 'POST 4 link' || m === 'POST 4 health') {
         if (!member) throw new Problem('카카오로 시작하면 건강 앱을 연결할 수 있어요', 401);
         const b = await body(), me = account(env, member.id);

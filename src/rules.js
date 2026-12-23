@@ -96,3 +96,35 @@ export function checkHealth(b, room, from, now) {
   }
   return seen;
 }
+
+/* ---------- 아이폰 단축어 ----------
+ * 단축어는 건강 앱 기록을 줄 단위 글자로 보냅니다: 값 목록, 시작일 목록, 출처 목록.
+ * 아이폰과 애플워치가 같은 걸음을 각각 적으므로 출처끼리 더하지 않고, 하루마다 가장 큰 출처 하나만 씁니다. */
+export const SHORTCUT = ['walk', 'steps', 'floors']; // 단축어로는 달리기만 따로 뽑을 수 없습니다
+const lines = (v) => (Array.isArray(v) ? v.map(String) : typeof v === 'number' ? [String(v)] : typeof v === 'string' ? v.split(/\r?\n/) : []).map((x) => x.normalize('NFC').trim()).filter(Boolean);
+const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
+function dayIn(t) {
+  let m = t.match(/(\d{4})\D{1,3}(\d{1,2})\D{1,3}(\d{1,2})/), y, mo, d;
+  if (m) [, y, mo, d] = m;
+  else if ((m = t.match(/([A-Za-z]{3})[a-z]*\.? (\d{1,2}),? (\d{4})/))) { y = m[3]; mo = MONTHS.indexOf(m[1].toLowerCase()) + 1; d = m[2]; }
+  else if ((m = t.match(/(\d{1,2}) ([A-Za-z]{3})[a-z]*\.? (\d{4})/))) { y = m[3]; mo = MONTHS.indexOf(m[2].toLowerCase()) + 1; d = m[1]; }
+  else return null;
+  const s = `${y}-${String(mo).padStart(2, '0')}-${String(d).padStart(2, '0')}`; return isDay(s) ? s : null;
+}
+export function readShortcut(b, metric) {
+  const amounts = lines(b.amount), days = lines(b.day), from = lines(b.from);
+  if (!amounts.length) return [];
+  if (amounts.length > 5000) throw new Problem('기록이 너무 많아요. 시작일을 최근 2일로 줄여 주세요');
+  if (days.length !== amounts.length) throw new Problem('day 칸에 건강 샘플의 시작일을 넣어 주세요');
+  if (from.length !== amounts.length) throw new Problem('from 칸에 건강 샘플의 출처를 넣어 주세요');
+  const sums = new Map();
+  amounts.forEach((t, i) => {
+    const m = t.replace(/,/g, '').match(/^(\d+(?:\.\d+)?(?:e[+-]?\d+)?)\s*(\S*)/i), day = dayIn(days[i]);
+    if (!m) throw new Problem('amount 칸에 건강 샘플의 값을 넣어 주세요');
+    if (!day) throw new Problem('day 칸에 건강 샘플의 시작일을 넣어 주세요');
+    if (/^(건강|health)$/i.test(from[i])) return; // 건강 앱에 손으로 적은 기록
+    const unit = m[2].toLowerCase(), scale = metric !== 'walk' ? 1 : unit === 'm' ? 1 : /^mi/.test(unit) ? 1609.344 : 1000;
+    const one = sums.get(day) || sums.set(day, new Map()).get(day); one.set(from[i], (one.get(from[i]) || 0) + Number(m[1]) * scale);
+  });
+  return [...sums].sort((a, b2) => (a[0] < b2[0] ? 1 : -1)).slice(0, 7).map(([day, one]) => ({ day, amount: Math.round(Math.max(...one.values())) }));
+}

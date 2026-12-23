@@ -1,0 +1,13 @@
+# 아이폰 연결 화면 시험: npm run dev:login 을 켜 둔 상태에서 실행
+import sys,os,time,json,urllib.request
+from playwright.sync_api import sync_playwright, expect
+B='http://localhost:8787'; out=sys.argv[1]; os.makedirs(out,exist_ok=True); errs=[]
+with sync_playwright() as p:
+    b=p.chromium.launch(); c=b.new_context(viewport={'width':390,'height':844},has_touch=True,locale='ko-KR',timezone_id='Asia/Seoul',user_agent='Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 Version/26.0 Mobile/15E148 Safari/604.1'); g=c.new_page(); g.on('pageerror',lambda e:errs.append(str(e)))
+    def shot(n,full=False): assert g.evaluate('document.documentElement.scrollWidth-innerWidth')<=0,n; g.wait_for_timeout(900); g.screenshot(path=f'{out}/{n}.png',full_page=full)
+    urllib.request.urlopen(f'http://localhost:9999/set?id={int(time.time())}'); g.goto(B+'/auth/kakao?next=/new'); g.fill('#wnick','준석'); g.check('#adult'); g.click('form .cta'); g.wait_for_url(B+'/new')
+    g.click('text=걸음 수'); g.fill('#name','하루 만 걸음'); g.click('text=방 열기'); g.wait_for_selector('dialog[open]'); url=g.url; g.click('text=방 먼저 볼게요'); shot('P1-room')
+    g.click('text=켜기'); g.wait_for_url('**/connect/*'); shot('P2-intro'); g.click('text=연결 코드 받기'); g.wait_for_selector('.copy'); code=g.locator('.copy code').nth(1).inner_text(); shot('P3-steps',True)
+    r=urllib.request.urlopen(urllib.request.Request(B+'/api/in',json.dumps({'code':code,'amount':'3200','day':time.strftime('%Y-%m-%d',time.gmtime(time.time()+32400)),'from':'iPhone'}).encode(),{'content-type':'application/json'})).read().decode(); print(r)
+    g.click('text=방으로 돌아가기'); g.wait_for_url(url); expect(g.locator('.rows .tag')).to_have_text('단축어'); shot('P4-linked'); g.click('text=단축어 설정 보기'); expect(g.locator('.cta')).to_have_text('새 연결 코드 받기'); b.close()
+print('화면 오류:',errs)

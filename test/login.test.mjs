@@ -72,3 +72,29 @@ test('남이 만든 로그인 주소, 고친 쿠키, 이상한 이동 주소는 
   const c = (await p.raw(B + '/auth/kakao')).headers.getSetCookie()[0]; assert.match(c, /HttpOnly; SameSite=Lax/);
   assert.ok(!JSON.stringify(await p.call('/api/me')).includes(String(run + 9)));
 });
+
+test('아이폰 단축어: 기기끼리 겹쳐 세지 않고, 손으로 적은 기록은 빼고, 줄이지 않는다', async () => {
+  const p = new Person(); await p.login(run + 90, '준석');
+  const steps = { topic: '걸음 수', unit: 'count', word: '걸음', goal: 100000, dayMax: 30000 };
+  const r = await room(p, steps), send = async (b) => { const x = await fetch(B + '/api/in', { method: 'POST', body: JSON.stringify(b) }); return { s: x.status, t: await x.text() }; };
+  assert.equal((await new Person().call(r + '/shortcut', 'POST', {})).s, 401);
+  const c = await p.call(r + '/shortcut', 'POST', {}); assert.equal(c.s, 200, c.error); const code = c.code;
+  const ko = (d) => { const [y, m, n2] = d.split('-').map(Number); return `${y}. ${m}. ${n2}. 오전 8:26`; }, t = ko(day()), y = ko(day(-1));
+  let x = await send({ code, amount: '1,000\n500\n1200\n9000\n700', day: [t, t, t, t, y].join('\n'), from: '준석의 iPhone\n준석의 iPhone\n준석의 Apple\u00a0Watch\n건강\n준석의 iPhone' });
+  assert.equal(x.s, 200, x.t); assert.match(x.t, /1,500걸음 보탰어요/);
+  assert.match((await send({ code, amount: '100', day: t, from: 'iPhone' })).t, /새로 보탤 기록이 없어요/);
+  assert.match((await send({ code, amount: '1800 걸음', day: day() + 'T08:00:00+09:00', from: 'iPhone' })).t, /300걸음 보탰어요/);
+  assert.match((await send({ code, amount: '', day: '', from: '' })).t, /아직/);
+  assert.equal((await send({ code, amount: '1\n2', day: t, from: 'a\nb' })).s, 400);
+  assert.equal((await send({ code: code.slice(0, -2) + 'AA', amount: '1', day: t, from: 'a' })).s, 401);
+  const v = await p.call(r); assert.equal(v.room.total, 1800); assert.equal(v.room.records[0].src, 'short');
+  const w = await room(p, { topic: '걷기' }), k = (await p.call(w + '/shortcut', 'POST', {})).code;
+  assert.match((await send({ code: k, amount: '1.25\n0.5', day: `${t}\n${t}`, from: 'i\ni' })).t, /1\.75km 보탰어요/);
+  const r2 = await room(p, steps), c2 = (await p.call(r2 + '/shortcut', 'POST', {})).code;
+  assert.equal((await send({ code, amount: '1', day: t, from: 'a' })).s, 401); assert.equal((await p.call(r)).me.linked, false);
+  assert.equal((await send({ code: c2, amount: '10', day: t, from: 'a' })).s, 200);
+  await p.call(r2 + '/link', 'POST', { on: false }); assert.equal((await send({ code: c2, amount: '20', day: t, from: 'a' })).s, 401);
+  assert.equal((await p.call((await room(p, { ...steps, only: true })) + '/shortcut', 'POST', {})).s, 403);
+  assert.equal((await p.call((await room(p)) + '/shortcut', 'POST', {})).s, 400);
+  assert.equal(JSON.stringify(await p.call('/api/me')).includes('codes'), false);
+});

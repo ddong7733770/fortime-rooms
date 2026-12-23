@@ -43,7 +43,9 @@ export class Account extends DurableObject {
     me.rooms = [{ id, name }, ...me.rooms.filter((r) => r.id !== id)].slice(0, 100); await this.save(me);
   }
   // 같은 움직임이 여러 방에 겹쳐 더해지지 않도록 종류마다 방 하나만 연결합니다
-  async link(metric, id) { const me = await this.load(); if (!me) return null; const old = me.links[metric] || null; if (id) me.links[metric] = id; else delete me.links[metric]; await this.save(me); return old; }
+  async link(metric, id) { const me = await this.load(); if (!me) return null; const old = me.links[metric] || null; if (id) me.links[metric] = id; else { delete me.links[metric]; if (me.codes) delete me.codes[metric]; } await this.save(me); return old; }
+  async code(metric, hashed) { const me = await this.load(); if (!me) return; me.codes = { ...me.codes, [metric]: hashed }; await this.save(me); }
+  async check(metric, hashed) { const me = await this.load(); return me?.ready && me.links[metric] && me.codes?.[metric] && same(me.codes[metric], hashed) ? { nick: me.nick, room: me.links[metric] } : null; }
   async wipe() { const me = await this.load(); await this.ctx.storage.deleteAll(); return me; }
 }
 
@@ -55,6 +57,14 @@ async function seal(env, data, age) { const p = btoa(JSON.stringify({ ...data, x
 async function open(env, v) {
   const [p, s] = (v || '').split('.'); if (!p || !s || !same(s, await sign((await keys(env)).session, p))) return null;
   try { const d = JSON.parse(atob(p.replace(/-/g, '+').replace(/_/g, '/'))); return d.x > Date.now() / 1000 ? d : null; } catch { return null; }
+}
+// 단축어 전용 코드. 정해진 방에 보태는 일만 할 수 있고, 원래 값은 저장하지 않습니다
+const CODE = /^ft([A-Za-z0-9_-]{43})([wsf])([A-Za-z0-9_-]{22})$/, LETTER = { w: 'walk', s: 'steps', f: 'floors' };
+const b64 = (b) => btoa(String.fromCharCode(...b)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+export const newCode = (id, metric) => `ft${b64(Uint8Array.from(id.match(/../g), (x) => parseInt(x, 16)))}${metric[0]}${b64(crypto.getRandomValues(new Uint8Array(16)))}`;
+export function readCode(t) {
+  const m = typeof t === 'string' && t.trim().match(CODE); if (!m) return null;
+  try { return { id: hex(Uint8Array.from(atob(m[1].replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0))), metric: LETTER[m[2]], code: m[0] }; } catch { return null; }
 }
 export const account = (env, id) => env.ACCOUNTS.get(env.ACCOUNTS.idFromName(id));
 export const loginReady = (env) => Boolean(env.KAKAO_REST_KEY && env.KAKAO_CLIENT_SECRET);

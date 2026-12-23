@@ -73,3 +73,7 @@ dialog form{gap:18px}
 [hidden]{display:none!important}
 
 p a:not([class]){color:var(--green);font-weight:600}
+.copy{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:10px;padding:10px 4px 10px 14px;border-radius:12px;background:var(--mist)}
+.copy>div{min-width:0}.copy b{font-size:14px}.copy code{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px}
+.steps{margin:8px 0 0;padding-left:22px;font-size:15px;line-height:1.6}.steps li{margin-top:10px;padding-left:4px}
+.steps table{width:100%;margin-top:8px;border-collapse:collapse;font-size:14px}.steps th,.steps td{padding:8px 4px;border-bottom:1px solid var(--line);text-align:left}

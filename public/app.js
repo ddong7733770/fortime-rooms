@@ -203,9 +203,9 @@ function paint() {
   const done = r.phase === 'done', open = r.phase === 'open';
   const focus = document.activeElement?.dataset?.key;
   const rows = r.records.map((x) => {
-    const own = my && x.member === my.id, auto = x.src === 'health', can = auto ? my && my.id === r.hostId && !own : (own && r.now - x.at < 86400000) || (my && my.id === r.hostId);
+    const own = my && x.member === my.id, auto = x.src !== 'hand', can = auto ? my && my.id === r.hostId && !own : (own && r.now - x.at < 86400000) || (my && my.id === r.hostId);
     const when = x.day === kst(r.now) ? '' : x.day === shift(kst(r.now), -1) ? '어제' : nice(x.day);
-    return h('li', {}, h('div', {}, h('div', {}, h('b', {}, x.nick), ' ' + s1(x.amount) + ' ', auto ? h('span', { class: 'tag' }, '건강 앱') : null, when ? h('span', { class: 'soft tiny' }, when) : null), x.note ? h('div', { class: 'soft tiny' }, x.note) : null),
+    return h('li', {}, h('div', {}, h('div', {}, h('b', {}, x.nick), ' ' + s1(x.amount) + ' ', auto ? h('span', { class: 'tag' }, x.src === 'short' ? '단축어' : '건강 앱') : null, when ? h('span', { class: 'soft tiny' }, when) : null), x.note ? h('div', { class: 'soft tiny' }, x.note) : null),
       h('div', { class: 'acts' }, can ? h('button', { class: 'del', 'data-key': 'd' + x.id, 'aria-label': `${x.nick}님의 ${s1(x.amount)} 기록 지우기`, onclick: () => remove(x) }, '지우기') : null,
         h('button', { 'data-key': 'c' + x.id, 'aria-label': `${x.nick}님 응원하기, 지금 ${x.cheers}번`, onclick: () => act(`/${r.id}/records/${x.id}/cheer`, 'POST') }, '응원' + (x.cheers ? ' ' + x.cheers : ''))));
   });
@@ -233,14 +233,20 @@ const HEALTH = (() => {
   port.onmessage = (e) => { let m; try { m = JSON.parse(e.data); } catch { return; } if (m.event === 'resume') { sync(false); return; } const f = wait.get(m.id); if (f) { wait.delete(m.id); m.error ? f[1](new Error(m.error)) : f[0](m); } };
   return (cmd, more = {}) => new Promise((ok, no) => { const id = ++n; wait.set(id, [ok, no]); port.postMessage(JSON.stringify({ id, cmd, ...more })); });
 })();
+const IPHONE = /iPhone/.test(navigator.userAgent) && !HEALTH, SHORT = ['walk', 'steps', 'floors'];
 function healthCard(r, my) {
-  if (!r.metric || r.phase === 'ended' || (!HEALTH && !my?.linked)) return null;
+  if (!r.metric || r.phase === 'ended' || (!HEALTH && !IPHONE && !my?.linked)) return null;
+  if (IPHONE && !my?.linked) {
+    if (!me.login || r.only) return null;
+    if (!SHORT.includes(r.metric)) return h('section', { class: 'pad' }, h('p', { class: 'note tiny health' }, '아이폰에서는 아직 달리기만 따로 셀 수 없어요. 걷기, 걸음 수, 계단 방에서는 자동으로 보탤 수 있어요.'));
+  }
   const [name, how] = KIND[r.metric], on = Boolean(my?.linked);
   return h('section', { class: 'pad' }, h('div', { class: 'note health' }, h('div', {}, h('b', {}, on ? `${name} 자동으로 보태는 중` : `${name} 자동으로 보태기`), h('p', { class: 'tiny' }, on ? how : `${how}. 다른 방에 연결되어 있으면 이 방으로 옮겨요.`)),
-    h('button', { class: 'text', 'data-key': 'health', onclick: () => (on ? unlink(r) : linkUp(r)) }, on ? '끄기' : '켜기')));
+    h('button', { class: 'text', 'data-key': 'health', onclick: () => (on ? unlink(r) : linkUp(r)) }, on ? '끄기' : '켜기')), on && IPHONE && SHORT.includes(r.metric) ? h('p', { class: 'mid' }, h('a', { class: 'text link', href: '/connect/' + r.id }, '단축어 설정 보기')) : null);
 }
 async function linkUp(r) {
   if (!me.user?.ready) { location.href = '/auth/kakao?next=' + encodeURIComponent('/r/' + r.id); return; }
+  if (!HEALTH) return go('/connect/' + r.id);
   try {
     const st = await HEALTH('status', { metric: r.metric });
     if (st.state === 'none') return toast('이 휴대폰은 건강 앱 연결을 지원하지 않아요');
@@ -248,6 +254,41 @@ async function linkUp(r) {
     if (!st.granted && !(await HEALTH('allow', { metric: r.metric })).granted) return toast('건강 앱 읽기를 허용하면 연결할 수 있어요');
     take(await api(`/${r.id}/link`, 'POST', { on: true })); await whoami(); await sync(true);
   } catch (e) { toast(e.message); }
+}
+/* ---------- 아이폰 단축어 연결 ---------- */
+const PICK = { walk: ['걷기 + 달리기 거리', '단위는 km로 두세요.'], steps: ['걸음', ''], floors: ['오른 층수', ''] };
+async function iphone(id) {
+  document.title = '아이폰 연결, forTime';
+  if (!me.user?.ready) { location.replace('/r/' + id); return; }
+  let r; try { r = (await api('/' + id)).room; } catch (e) { toast(e.message); return go('/', true); }
+  if (location.pathname !== '/connect/' + id) return;
+  if (!SHORT.includes(r.metric) || r.only) { toast('이 방은 단축어로 연결할 수 없어요'); return go('/r/' + id, true); }
+  const copy = (label, text) => h('div', { class: 'copy' }, h('div', {}, h('b', {}, label), h('code', {}, text)), h('button', { class: 'text', 'aria-label': label + ' 복사하기', onclick: async () => { try { await navigator.clipboard.writeText(text); toast('복사했어요'); } catch { prompt('길게 눌러 복사해 주세요', text); } } }, '복사'));
+  const [type, unit] = PICK[r.metric], box = h('div', {}), li = (...x) => h('li', {}, ...x), b = (t) => h('b', {}, t);
+  const start = async (e) => { e.target.disabled = true; try { const d = await api(`/${id}/shortcut`, 'POST', {}); me = await call('/api/me'); steps(d.code); } catch (x) { toast(x.message); e.target.disabled = false; } };
+  const steps = (code) => {
+    box.replaceChildren(h('div', { class: 'pad doc' },
+      h('section', {}, h('h2', { tabindex: -1 }, '1. 붙여 넣을 것'), copy('주소', location.origin + '/api/in'), copy('연결 코드', code), h('p', { class: 'soft tiny' }, '연결 코드는 지금만 보여요. 이 코드로는 이 방에 내 기록을 보태는 일만 할 수 있어요.')),
+      h('section', {}, h('h2', {}, '2. 단축어 만들기'), h('ol', { class: 'steps' },
+        li('아이폰의 ', b('단축어'), ' 앱을 열고 오른쪽 위 ', b('+'), '를 눌러요.'),
+        li(b('건강 샘플 찾기'), ' 동작을 넣고, 유형을 ', b(type), '로, 시작일을 ', b('최근 2일'), '로 정해요. ', unit, ' 묶기와 제한은 꺼 두세요.'),
+        li(b('URL 콘텐츠 가져오기'), ' 동작을 넣고 위의 주소를 붙여 넣어요. 펼쳐서 방법은 ', b('POST'), ', 요청 본문은 ', b('JSON'), '으로 바꿔요.'),
+        li('새로운 필드 추가에서 ', b('텍스트'), '를 골라 네 칸을 만들어요.', h('table', {}, h('thead', {}, h('tr', {}, h('th', {}, '키'), h('th', {}, '텍스트'))), h('tbody', {}, [['code', '연결 코드 붙여 넣기'], ['amount', '건강 샘플 변수 → 값'], ['day', '건강 샘플 변수 → 시작일'], ['from', '건강 샘플 변수 → 출처']].map(([k, v]) => h('tr', {}, h('td', {}, h('code', {}, k)), h('td', {}, v)))))),
+        li(b('알림 보기'), ' 동작을 넣고 내용에 ', b('URL 콘텐츠'), '를 넣어요. 결과를 바로 볼 수 있어요.'),
+        li('아래 재생 버튼을 눌러 건강 읽기와 연결을 허용해요. "보탰어요"가 나오면 끝이에요.'))),
+      h('section', {}, h('h2', {}, '3. 자동으로 실행하기'), h('ol', { class: 'steps' },
+        li('단축어 앱의 ', b('자동화'), '에서 새로 만들기를 누르고 ', b('앱'), '을 골라요.'),
+        li('카카오톡처럼 매일 여는 앱을 고르고 ', b('열릴 때'), '와 ', b('즉시 실행'), '을 켜요.'),
+        li('방금 만든 단축어를 골라요.')), h('p', { class: 'soft tiny' }, '아이폰이 잠겨 있으면 건강 기록을 읽을 수 없어서, 시간보다 앱을 여는 때에 맞추는 편이 잘 돼요. 알림이 잦으면 알림 보기 동작을 지우세요.')),
+      h('p', { class: 'soft tiny' }, '아이폰 버전에 따라 메뉴 이름이 조금 다를 수 있어요.')),
+      h('div', { class: 'foot' }, h('a', { class: 'cta', href: '/r/' + id }, '방으로 돌아가기')));
+    box.querySelector('h2').focus({ preventScroll: true }); scrollTo(0, 0);
+  };
+  const has = me.user.links[r.metric] === id;
+  box.append(h('div', { class: 'pad' }, h('p', {}, `아이폰의 단축어 앱이 ${KIND[r.metric][0]}${tail(KIND[r.metric][0]) ? '을' : '를'} 이 방으로 보내요. 한 번만 만들어 두면 돼요. 5분쯤 걸려요.`), h('br'),
+    h('p', { class: 'note' }, '최근 이틀의 기록을 보내고, 방에는 하루 합계만 남겨요. 아이폰과 애플워치 기록은 겹쳐 세지 않아요.')),
+    h('div', { class: 'foot' }, h('button', { class: 'cta', onclick: start }, has ? '새 연결 코드 받기' : '연결 코드 받기'), h('p', { class: 'soft tiny' }, has ? '새로 받으면 전에 받은 코드는 쓸 수 없어요' : '다른 방에 연결되어 있으면 이 방으로 옮겨요')));
+  show(top(), h('div', { class: 'pad' }, h('h1', {}, '아이폰 연결'), h('p', { class: 'soft small' }, r.name)), box);
 }
 async function unlink(r) { try { take(await api(`/${r.id}/link`, 'POST', { on: false })); await whoami(); toast('자동으로 보태기를 껐어요. 이미 보탠 기록은 남아 있어요'); } catch (e) { toast(e.message); } }
 let syncing = false;
@@ -352,14 +393,14 @@ function mine() {
   const bye = () => { const d = h('dialog', { 'aria-labelledby': 'bt', onclose: () => d.remove() }, h('h2', { id: 'bt' }, '탈퇴할까요?'), h('p', { class: 'soft' }, '방의 합계는 남고, 내 이름과 한마디는 지워져요. 확인을 위해 카카오 로그인을 한 번 더 해요. 되돌릴 수 없어요.'), h('br'),
     h('button', { class: 'cta', onclick: async () => { try { location.href = (await call('/api/me/leave', 'POST')).to; } catch (e) { toast(e.message); } } }, '탈퇴하기'), h('p', { class: 'mid' }, h('button', { class: 'text', onclick: () => d.close() }, '계속 쓰기'))); document.body.append(d); d.showModal(); };
   show(top(), h('div', { class: 'pad' }, h('h1', {}, '내 정보'), h('br')), h('form', { class: 'pad', novalidate: true, onsubmit: async (e) => { e.preventDefault(); try { me = await call('/api/me', 'POST', { nick: nick.value }); toast('저장했어요'); } catch (x) { toast(x.message); } } }, nickBox, h('button', { class: 'cta line', type: 'submit' }, '이름 저장')),
-    h('section', { class: 'pad' }, h('br'), h('h2', {}, '건강 앱 연결'), links.length ? h('ul', { class: 'my' }, links.map(([k, id]) => h('li', {}, h('a', { href: '/r/' + id }, h('span', {}, KIND[k][0]), h('span', { class: 'soft small' }, me.user.rooms.find((x) => x.id === id)?.name || '연결된 방'))))) : h('p', { class: 'soft small' }, HEALTH ? '달리기, 걷기, 걸음, 계단 방에서 켤 수 있어요' : '갤럭시 시험 앱에서 켤 수 있어요')),
+    h('section', { class: 'pad' }, h('br'), h('h2', {}, '건강 앱 연결'), links.length ? h('ul', { class: 'my' }, links.map(([k, id]) => h('li', {}, h('a', { href: '/r/' + id }, h('span', {}, KIND[k][0]), h('span', { class: 'soft small' }, me.user.rooms.find((x) => x.id === id)?.name || '연결된 방'))))) : h('p', { class: 'soft small' }, HEALTH ? '달리기, 걷기, 걸음, 계단 방에서 켤 수 있어요' : IPHONE ? '걷기, 걸음 수, 계단 방에서 켤 수 있어요' : '아이폰이나 갤럭시 시험 앱에서 켤 수 있어요')),
     h('div', { class: 'foot' }, h('button', { class: 'text', onclick: async () => { await call('/api/me/out', 'POST').catch(() => {}); await whoami(); go('/'); } }, '로그아웃'), h('button', { class: 'text soft', onclick: bye }, '탈퇴')));
 }
 function privacy() {
   document.title = '개인정보 안내, forTime'; const part = (t, ...p) => h('section', {}, h('h2', {}, t), ...p.map((x) => h('p', { class: 'small' }, x)));
   show(top(), h('div', { class: 'pad doc' }, h('h1', {}, '개인정보 안내'), h('p', { class: 'soft small' }, '시험판 안내예요. 정식 공개 전에 다듬어요.'),
     part('저장하는 것', '닉네임, 보탠 기록, 한마디, 응원, 들어간 방 목록이에요.', '카카오로 시작하면 카카오 회원번호를 되돌릴 수 없는 값으로 바꿔 같은 사람인지 알아보는 데만 써요. 카카오 닉네임은 처음 이름 칸을 채우는 데 써요. 이메일과 전화번호는 받지 않아요.'),
-    part('건강 앱을 연결하면', '연결한 방의 종류에 맞는 하루 합계 하나만 가져와요. 달리기 거리, 움직인 거리, 걸음 수, 오른 층수 중 하나예요.', '심박수, 체중, 수면, 이동 경로는 읽지 않아요. 가져온 숫자는 그 방 사람들에게 보이고, 광고에 쓰거나 팔지 않아요.', '방이나 휴대폰 설정에서 언제든 끌 수 있어요.'),
+    part('건강 앱을 연결하면', '연결한 방의 종류에 맞는 하루 합계 하나만 가져와요. 달리기 거리, 움직인 거리, 걸음 수, 오른 층수 중 하나예요.', '심박수, 체중, 수면, 이동 경로는 읽지 않아요. 가져온 숫자는 그 방 사람들에게 보이고, 광고에 쓰거나 팔지 않아요.', '아이폰 단축어로 연결하면 최근 이틀 기록의 값, 시작 시각, 출처(기기 이름)가 전송돼요. 하루 합계를 내는 데만 쓰고 저장하지 않아요.', '방이나 휴대폰 설정에서 언제든 끌 수 있어요.'),
     part('지우는 때', '방이 닫히면 그 방의 기록과 닉네임을 지우고 합계만 남겨요. 탈퇴하면 계정을 지우고, 열려 있는 방에서는 이름과 한마디를 지워요.'),
     part('맡기는 곳', '서버와 저장 공간은 Cloudflare를 써요. 정보가 해외 서버에 저장될 수 있어요.'),
     part('나이', '만 14세 미만은 가입할 수 없어요.'),
@@ -371,6 +412,7 @@ function route() {
   const m = location.pathname.match(/^\/r\/([0-9A-Za-z]+)\/?$/);
   if (m) { const id = m[1].toUpperCase(); if (location.pathname !== '/r/' + id) history.replaceState(null, '', '/r/' + id); return room(id); }
   leave(); current = null;
+  const c = location.pathname.match(/^\/connect\/([0-9A-Z]{8})$/); if (c) return iphone(c[1]);
   if (location.pathname === '/new') return create();
   if (location.pathname === '/me') return mine();
   if (location.pathname === '/welcome') return welcome();
