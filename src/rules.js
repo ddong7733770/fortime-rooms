@@ -7,6 +7,7 @@ export const RULES = {
   editHours: 24, // 본인 기록을 지울 수 있는 시간
   backDays: 6, // 며칠 전 기록까지 넣을 수 있는지
   bigShare: 0.3, // 한 번에 목표의 이 비율을 넘으면 되묻기
+  guestRecords: 3, // 가입하지 않은 사람이 방마다 남길 수 있는 기록 수
   nameMax: 20, nickMax: 10, noteMax: 30,
 };
 // 저장은 항상 정수로 합니다. 거리는 m, 시간은 분, 횟수는 그대로.
@@ -15,8 +16,15 @@ export const UNITS = {
   hour: { base: 60, dayMax: 720, goalMax: 100000 * 60 },
   count: { base: 1, dayMax: null, goalMax: 10000000 },
 };
-export const COUNT_WORDS = ['회', '층', '권', '쪽', '개'];
-export const TOPICS = ['달리기', '걷기', '독서', '공부', '봉사활동', '계단 오르기', '기타'];
+export const COUNT_WORDS = ['회', '걸음', '층', '권', '쪽', '개'];
+export const TOPICS = ['달리기', '걷기', '걸음 수', '독서', '공부', '봉사활동', '계단 오르기', '기타'];
+
+// 건강 앱에서 무엇을 가져올지. 달리기 방은 달리기 운동만, 걷기 방은 움직인 거리 전체입니다
+export function metricOf(room) {
+  if (room.unit === 'km') return room.topic === '달리기' ? 'run' : room.topic === '걷기' ? 'walk' : null;
+  if (room.unit === 'count') return room.word === '걸음' ? 'steps' : room.word === '층' ? 'floors' : null;
+  return null;
+}
 
 export const dayOf = (ms) => new Date(ms + KST).toISOString().slice(0, 10);
 export const startOf = (day) => Date.parse(day + 'T00:00:00Z') - KST;
@@ -62,7 +70,9 @@ export function checkRoom(b, now) {
     word = b.word; dayMax = b.dayMax;
     if (!Number.isInteger(dayMax) || dayMax < 1 || dayMax > unit.goalMax) throw new Problem('하루 상한을 확인해 주세요');
   }
-  return { name, host, topic, unit: b.unit, word, goal, dayMax, endDay: b.endDay };
+  const spec = { name, host, topic, unit: b.unit, word, goal, dayMax, endDay: b.endDay };
+  // 건강 앱으로 잴 수 있는 방만 '건강 앱 기록만'을 고를 수 있습니다
+  return { ...spec, only: b.only === true && metricOf(spec) !== null };
 }
 export function checkRecord(b, room, now) {
   const nick = cleanText(b.nick, RULES.nickMax, '닉네임');
@@ -74,4 +84,15 @@ export function checkRecord(b, room, now) {
   if (b.day < dayOf(now - RULES.backDays * DAY) || b.day < dayOf(room.createdAt)) throw new Problem('너무 지난 날짜예요');
   if (typeof b.id !== 'string' || !/^[0-9a-f-]{36}$/.test(b.id)) throw new Problem('다시 시도해 주세요');
   return { id: b.id, nick, note, amount: b.amount, day: b.day };
+}
+
+export function checkHealth(b, room, from, now) {
+  const today = dayOf(now), first = [dayOf(now - RULES.backDays * DAY), dayOf(room.createdAt), from].sort().at(-1), last = today < room.endDay || room.doneAt ? today : room.endDay;
+  if (!Array.isArray(b.days) || b.days.length > 14) throw new Problem('건강 앱 기록을 읽지 못했어요');
+  const seen = new Map();
+  for (const d of b.days) {
+    if (!d || !isDay(d.day) || !Number.isInteger(d.amount) || d.amount < 0) throw new Problem('건강 앱 기록을 읽지 못했어요');
+    if (d.day >= first && d.day <= last) seen.set(d.day, Math.min(d.amount, room.dayMax));
+  }
+  return seen;
 }

@@ -4,15 +4,23 @@
   "main": "src/worker.js",
   "compatibility_date": "2026-11-01",
   "workers_dev": true,
-  "assets": { "directory": "./public", "binding": "ASSETS", "run_worker_first": ["/api/*", "/r/*", "/", "/new"], "not_found_handling": "none", "html_handling": "none" },
-  "durable_objects": { "bindings": [{ "name": "ROOMS", "class_name": "Room" }] },
-  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Room"] }],
+  "assets": { "directory": "./public", "binding": "ASSETS", "run_worker_first": ["/api/*", "/auth/*", "/r/*", "/", "/new", "/me", "/welcome", "/privacy"], "not_found_handling": "none", "html_handling": "none" },
+  "durable_objects": { "bindings": [
+    { "name": "ROOMS", "class_name": "Room" },
+    { "name": "ACCOUNTS", "class_name": "Account" },
+    { "name": "KEYS", "class_name": "Keys" }
+  ] },
+  "migrations": [
+    { "tag": "v1", "new_sqlite_classes": ["Room"] },
+    { "tag": "v2", "new_sqlite_classes": ["Account", "Keys"] }
+  ],
   // 짧은 시간에 방을 마구 만들거나 요청을 쏟아내는 것을 막습니다
   "ratelimits": [
     { "name": "CREATE_LIMIT", "namespace_id": "4101", "simple": { "limit": 10, "period": 60 } },
     { "name": "WRITE_LIMIT", "namespace_id": "4102", "simple": { "limit": 60, "period": 60 } }
   ],
   // NOINDEX가 1이면 검색에 나오지 않습니다. 정식 공개 때 0으로 바꿉니다
-  "vars": { "NOINDEX": "1" },
+  // CONTACT에 적은 메일 주소가 개인정보 안내에 표시됩니다
+  "vars": { "NOINDEX": "1", "CONTACT": "" },
   "observability": { "enabled": true }
 }
