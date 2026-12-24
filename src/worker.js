@@ -339,7 +339,7 @@ async function forgetRoom(env, user, id) {
 async function shortcut(req, env) {
   const text = (t, status = 200) => new Response(t, { status, headers: { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' } });
   try {
-    if (req.method !== 'POST') throw new Problem('단축어의 방법을 POST로 바꿔 주세요', 405);
+    if (req.method !== 'POST') throw new Problem('단축어의 메소드를 POST로 바꿔 주세요', 405);
     const ip = req.headers.get('cf-connecting-ip') || 'local';
     if (!(await env.WRITE_LIMIT.limit({ key: 'in:' + ip })).success) throw new Problem('조금 쉬었다가 다시 시도해 주세요', 429);
     if (Number(req.headers.get('content-length') || 0) > 600000) throw new Problem('기록이 너무 많아요. 시작일을 최근 2일로 줄여 주세요', 413);
