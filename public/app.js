@@ -1,7 +1,7 @@
 const app = document.getElementById('app');
 const LEAF = 'M0 0C-10 -22 -52 -38 -52 -70C-52 -94 -34 -106 -18 -106C-8 -106 -2 -100 0 -92C2 -100 8 -106 18 -106C34 -106 52 -94 52 -70C52 -38 10 -22 0 0Z';
-const TOPICS = { 달리기: ['km', '', 100], 걷기: ['km', '', 100], '걸음 수': ['count', '걸음', 100000], 독서: ['hour', '', 50], 공부: ['hour', '', 100], 봉사활동: ['hour', '', 100], '계단 오르기': ['count', '층', 1000], 기타: ['count', '회', 100] };
-const WORDS = ['회', '걸음', '층', '권', '쪽', '개'];
+const TOPICS = { 달리기: ['km', '', 100], 걷기: ['count', '걸음', 100000], 독서: ['hour', '', 50], 공부: ['hour', '', 100], 봉사활동: ['hour', '', 100], '계단 오르기': ['count', '층', 1000], 기타: ['count', '회', 100] };
+const WORDS = ['회', '층', '권', '쪽', '개'];
 const BASE = { km: 1000, hour: 60, count: 1 };
 
 /* 저장소는 막혀 있을 수 있어 항상 감쌉니다 */
@@ -87,8 +87,8 @@ async function invite(r, text) {
 }
 const show = (...kids) => { app.className = ''; app.replaceChildren(...kids.filter(Boolean)); };
 const logo = () => h('a', { class: 'logo', href: '/' }, clover(24, ''), 'forTime');
-const top = (...right) => h('header', { class: 'top' }, logo(), ...right);
-const meButton = () => (!me.login ? null : h('a', { class: 'text link', href: me.user?.ready ? '/me' : '/auth/kakao', 'data-out': me.user?.ready ? null : true }, me.user?.ready ? me.user.nick : '로그인'));
+const top = (...right) => h('header', { class: 'top' }, logo(), ...right.filter(Boolean));
+const meButton = (next = '/') => (!me.login ? null : h('a', { class: 'text link', href: me.user?.ready ? '/me' : '/auth/kakao?next=' + encodeURIComponent(next), 'data-out': me.user?.ready ? null : true }, me.user?.ready ? me.user.nick : '로그인'));
 const kakao = (next, label = '카카오로 시작하기') => h('a', { class: 'cta kakao', href: '/auth/kakao?next=' + encodeURIComponent(next), 'data-out': true }, label);
 const go = (path, replace) => { history[replace ? 'replaceState' : 'pushState'](null, '', path); route(); };
 document.addEventListener('click', (e) => {
@@ -122,24 +122,27 @@ function create() {
   const [nickBox, nick] = field('nick', '내 닉네임', { maxlength: 10, required: true, value: me.user?.nick || store.get('ft.nick') || '' });
   let only = false; const modeBox = h('div', {});
   const err = h('p', { class: 'err', role: 'alert' }), btn = h('button', { class: 'cta', type: 'submit' }, '방 열기');
-  const canHealth = () => (topic === '달리기' && !IPHONE) || topic === '걷기' || (TOPICS[topic][0] === 'count' && ['걸음', '층'].includes(word.value));
+  const canHealth = () => (topic === '달리기' && !IPHONE) || topic === '걷기' || (TOPICS[topic][0] === 'count' && word.value === '층');
   const modes = () => {
     if (!canHealth()) only = false;
     modeBox.hidden = !canHealth();
     modeBox.replaceChildren(h('h2', {}, '어떤 기록을 받을까요?'), h('div', { class: 'chips' }, [[false, '직접 입력도 받기'], [true, '건강 앱 기록만']].map(([v, t]) => h('button', { type: 'button', 'aria-pressed': String(only === v), onclick: () => { only = v; modes(); modeBox.querySelector('[aria-pressed=true]').focus(); } }, t))), h('p', { class: 'soft tiny' }, only ? topic === '달리기' ? '갤럭시 시험 앱을 쓰는 사람만 보탤 수 있어요. 아이폰은 아직 달리기만 따로 셀 수 없어요.' : '손으로 적는 기록은 받지 않아요. 아이폰은 단축어, 갤럭시는 시험 앱으로 연결해요.' : '누구나 보탤 수 있어요. 건강 앱에서 온 기록에는 표시가 붙어요.'));
   };
-  word.addEventListener('change', modes);
+  // 걷기는 걸음과 km 중에 고릅니다
+  const unitNow = () => (topic === '걷기' && word.value === 'km' ? 'km' : TOPICS[topic][0]);
+  const caps = () => { capBox.hidden = unitNow() !== 'count'; cap.value = word.value === '걸음' ? 30000 : Math.max(1, Math.round(TOPICS[topic][2] / 10)); };
+  word.addEventListener('change', () => { if (topic === '걷기') { amount.value = word.value === 'km' ? 100 : TOPICS[topic][2]; caps(); } modes(); });
   const pick = (t) => {
     topic = t; const [unit, w, n] = TOPICS[t];
     chips.replaceChildren(...Object.keys(TOPICS).map((k) => h('button', { type: 'button', 'aria-pressed': String(k === t), onclick: () => { pick(k); chips.querySelector('[aria-pressed=true]').focus(); } }, k)));
-    word.replaceChildren(...(unit === 'count' ? WORDS : [unit === 'km' ? 'km' : '시간']).map((x) => h('option', { value: x }, x)));
+    word.replaceChildren(...(t === '걷기' ? ['걸음', 'km'] : unit === 'count' ? WORDS : [unit === 'km' ? 'km' : '시간']).map((x) => h('option', { value: x }, x)));
     word.value = w || (unit === 'km' ? 'km' : '시간'); word.disabled = unit !== 'count';
-    amount.value = n; capBox.hidden = unit !== 'count'; cap.value = t === '걸음 수' ? 30000 : Math.max(1, Math.round(n / 10)); modes();
+    amount.value = n; caps(); modes();
   };
   pick(topic);
   const form = h('form', { class: 'pad', novalidate: true, onsubmit: async (e) => {
     e.preventDefault(); if (busy) return; err.textContent = '';
-    const unit = TOPICS[topic][0], body = { topic, unit, word: unit === 'count' ? word.value : '', name: name.value, nick: nick.value, only, goal: Math.round(Number(amount.value) * BASE[unit]), endDay: end.value, dayMax: unit === 'count' ? Number(cap.value) : undefined };
+    const unit = unitNow(), body = { topic, unit, word: unit === 'count' ? word.value : '', name: name.value, nick: nick.value, only, goal: Math.round(Number(amount.value) * BASE[unit]), endDay: end.value, dayMax: unit === 'count' ? Number(cap.value) : undefined };
     busy = btn.disabled = true;
     try { const r = await api('', 'POST', body); store.set('ft.nick', nick.value.trim()); store.set('ft.new', r.id); go('/r/' + r.id, true); scrollTo(0, 0); }
     catch (x) { err.textContent = x.message; busy = btn.disabled = false; }
@@ -209,7 +212,7 @@ function paint() {
       h('div', { class: 'acts' }, can ? h('button', { class: 'del', 'data-key': 'd' + x.id, 'aria-label': `${x.nick}님의 ${s1(x.amount)} 기록 지우기`, onclick: () => remove(x) }, '지우기') : null,
         h('button', { 'data-key': 'c' + x.id, 'aria-label': `${x.nick}님 응원하기, 지금 ${x.cheers}번`, onclick: () => act(`/${r.id}/records/${x.id}/cheer`, 'POST') }, '응원' + (x.cheers ? ' ' + x.cheers : ''))));
   });
-  show(top(h('button', { class: 'text', 'data-key': 'share', onclick: () => invite(r, open ? `지금 ${s1(r.total)}, 같이 채워요` : '함께 채웠어요') }, '공유')),
+  show(top(h('span', { class: 'gap' }), me.user?.ready ? null : meButton('/r/' + r.id), h('button', { class: 'text', 'data-key': 'share', onclick: () => invite(r, open ? `지금 ${s1(r.total)}, 같이 채워요` : '함께 채웠어요') }, '공유')),
     h('div', { class: 'pad mid' }, h('h1', {}, r.name), h('p', { class: 'soft small' }, `${r.host}님이 연 방, ${r.people ? r.people + '명 참여, ' : ''}${nice(r.endDay)}까지`)),
     h('div', { class: 'pad' }, h('br'), clover(236, `네잎클로버가 ${pct}퍼센트 채워진 모습`, share(r))),
     h('div', { class: 'pad mid' }, total(r),
@@ -219,7 +222,7 @@ function paint() {
       my?.mine ? h('p', { class: 'soft small' }, `나는 지금까지 ${s1(my.mine)} 보탰어요`) : null),
     healthCard(r, my),
     h('section', { class: 'pad' }, h('div', { class: 'head' }, h('h2', {}, '최근 기록')), rows.length ? h('ul', { class: 'rows' }, rows) : h('p', { class: 'soft mid' }, h('br'), '아직 기록이 없어요. 처음으로 보태 보세요.')),
-    h('div', { class: 'foot' }, r.phase === 'ended' ? h('a', { class: 'cta', href: '/new' }, '새 방 만들기') : my?.linked ? h('button', { class: 'cta', 'data-key': 'add', onclick: () => sync(true) }, HEALTH ? '지금 건강 앱 확인하기' : '새로고침') : r.only ? h('p', { class: 'note' }, HEALTH ? '위에서 건강 앱 연결을 켜면 자동으로 보태져요' : IPHONE ? (!SHORT.includes(r.metric) ? ['이 방은 달리기 기록만 받아서 아이폰에서는 아직 보탤 수 없어요. ', h('a', { href: '/new' }, '걸음 수 방 만들기')] : me.login ? '위에서 켜기를 누르면 아이폰 건강 기록이 자동으로 보태져요' : '카카오 로그인이 켜지면 아이폰 건강 기록을 연결할 수 있어요') : r.metric === 'run' ? '이 방은 건강 앱 기록만 받아요. 갤럭시 시험 앱에서 연결할 수 있어요.' : '이 방은 건강 앱 기록만 받아요. 아이폰이나 갤럭시 시험 앱에서 연결할 수 있어요.') : h('button', { class: 'cta', 'data-key': 'add', onclick: add }, done ? '더 보태기' : '나도 보태기'),
+    h('div', { class: 'foot' }, r.phase === 'ended' ? h('a', { class: 'cta', href: '/new' }, '새 방 만들기') : my?.linked ? h('button', { class: 'cta', 'data-key': 'add', onclick: () => sync(true) }, HEALTH ? '지금 건강 앱 확인하기' : '새로고침') : r.only ? h('p', { class: 'note' }, HEALTH ? '위에서 건강 앱 연결을 켜면 자동으로 보태져요' : IPHONE ? (!SHORT.includes(r.metric) ? ['이 방은 달리기 기록만 받아서 아이폰에서는 아직 보탤 수 없어요. ', h('a', { href: '/new' }, '걷기 방 만들기')] : me.login ? '위에서 켜기를 누르면 아이폰 건강 기록이 자동으로 보태져요' : '카카오 로그인이 켜지면 아이폰 건강 기록을 연결할 수 있어요') : r.metric === 'run' ? '이 방은 건강 앱 기록만 받아요. 갤럭시 시험 앱에서 연결할 수 있어요.' : '이 방은 건강 앱 기록만 받아요. 아이폰이나 갤럭시 시험 앱에서 연결할 수 있어요.') : h('button', { class: 'cta', 'data-key': 'add', onclick: add }, done ? '더 보태기' : '나도 보태기'),
       h('p', { class: 'soft tiny' }, open ? (my?.linked ? '움직인 만큼 자동으로 더해지고 있어요' : r.only ? (me.user?.ready || (IPHONE && !SHORT.includes(r.metric)) ? '' : '카카오로 시작한 뒤 연결할 수 있어요') : me.user?.ready ? '보탠 기록은 내 계정에 남아요' : '가입하지 않아도 바로 할 수 있어요') : `방은 ${nice(r.closeDay)}에 닫히고 결과만 남아요`)));
   scrollTo(0, scroll);
   if (focus) document.querySelector(`[data-key="${CSS.escape(focus)}"]`)?.focus({ preventScroll: true });
@@ -237,8 +240,8 @@ const IPHONE = /iPhone/.test(navigator.userAgent) && !HEALTH, SHORT = ['walk', '
 function healthCard(r, my) {
   if (!r.metric || r.phase === 'ended' || (!HEALTH && !IPHONE && !my?.linked)) return null;
   if (IPHONE && !my?.linked) {
-    if (!me.login) return null;
-    if (!SHORT.includes(r.metric)) return r.only ? null : h('section', { class: 'pad' }, h('p', { class: 'note tiny health' }, '아이폰에서는 아직 달리기만 따로 셀 수 없어요. 걷기, 걸음 수, 계단 방에서는 자동으로 보탤 수 있어요.'));
+    if (!me.login) return h('section', { class: 'pad' }, h('p', { class: 'note tiny health' }, '지금은 카카오 로그인이 꺼져 있어 아이폰 건강 기록을 연결할 수 없어요.'));
+    if (!SHORT.includes(r.metric)) return r.only ? null : h('section', { class: 'pad' }, h('p', { class: 'note tiny health' }, '아이폰에서는 아직 달리기만 따로 셀 수 없어요. 걷기, 계단 방에서는 자동으로 보탤 수 있어요.'));
   }
   const [name, how] = KIND[r.metric], on = Boolean(my?.linked);
   return h('section', { class: 'pad' }, h('div', { class: 'note health' }, h('div', {}, h('b', {}, on ? `${name} 자동으로 보태는 중` : `${name} 자동으로 보태기`), h('p', { class: 'tiny' }, on ? how : `${how}. 다른 방에 연결되어 있으면 이 방으로 옮겨요.`)),
@@ -393,7 +396,7 @@ function mine() {
   const bye = () => { const d = h('dialog', { 'aria-labelledby': 'bt', onclose: () => d.remove() }, h('h2', { id: 'bt' }, '탈퇴할까요?'), h('p', { class: 'soft' }, '방의 합계는 남고, 내 이름과 한마디는 지워져요. 확인을 위해 카카오 로그인을 한 번 더 해요. 되돌릴 수 없어요.'), h('br'),
     h('button', { class: 'cta', onclick: async () => { try { location.href = (await call('/api/me/leave', 'POST')).to; } catch (e) { toast(e.message); } } }, '탈퇴하기'), h('p', { class: 'mid' }, h('button', { class: 'text', onclick: () => d.close() }, '계속 쓰기'))); document.body.append(d); d.showModal(); };
   show(top(), h('div', { class: 'pad' }, h('h1', {}, '내 정보'), h('br')), h('form', { class: 'pad', novalidate: true, onsubmit: async (e) => { e.preventDefault(); try { me = await call('/api/me', 'POST', { nick: nick.value }); toast('저장했어요'); } catch (x) { toast(x.message); } } }, nickBox, h('button', { class: 'cta line', type: 'submit' }, '이름 저장')),
-    h('section', { class: 'pad' }, h('br'), h('h2', {}, '건강 앱 연결'), links.length ? h('ul', { class: 'my' }, links.map(([k, id]) => h('li', {}, h('a', { href: '/r/' + id }, h('span', {}, KIND[k][0]), h('span', { class: 'soft small' }, me.user.rooms.find((x) => x.id === id)?.name || '연결된 방'))))) : h('p', { class: 'soft small' }, HEALTH ? '달리기, 걷기, 걸음, 계단 방에서 켤 수 있어요' : IPHONE ? '걷기, 걸음 수, 계단 방에서 켤 수 있어요' : '아이폰이나 갤럭시 시험 앱에서 켤 수 있어요')),
+    h('section', { class: 'pad' }, h('br'), h('h2', {}, '건강 앱 연결'), links.length ? h('ul', { class: 'my' }, links.map(([k, id]) => h('li', {}, h('a', { href: '/r/' + id }, h('span', {}, KIND[k][0]), h('span', { class: 'soft small' }, me.user.rooms.find((x) => x.id === id)?.name || '연결된 방'))))) : h('p', { class: 'soft small' }, HEALTH ? '달리기, 걷기, 계단 방에서 켤 수 있어요' : IPHONE ? '걷기, 계단 방에서 켤 수 있어요' : '아이폰이나 갤럭시 시험 앱에서 켤 수 있어요')),
     h('div', { class: 'foot' }, h('button', { class: 'text', onclick: async () => { await call('/api/me/out', 'POST').catch(() => {}); await whoami(); go('/'); } }, '로그아웃'), h('button', { class: 'text soft', onclick: bye }, '탈퇴')));
 }
 function privacy() {

@@ -21,6 +21,8 @@
   ],
   // NOINDEX가 1이면 검색에 나오지 않습니다. 정식 공개 때 0으로 바꿉니다
   // CONTACT에 적은 메일 주소가 개인정보 안내에 표시됩니다
+  // 화면에서 직접 넣은 값(카카오 키 등)을 새 버전을 올릴 때 지우지 않습니다
+  "keep_vars": true,
   "vars": { "NOINDEX": "1", "CONTACT": "" },
   "observability": { "enabled": true }
 }

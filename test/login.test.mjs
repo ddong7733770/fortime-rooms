@@ -75,7 +75,7 @@ test('남이 만든 로그인 주소, 고친 쿠키, 이상한 이동 주소는 
 
 test('아이폰 단축어: 기기끼리 겹쳐 세지 않고, 손으로 적은 기록은 빼고, 줄이지 않는다', async () => {
   const p = new Person(); await p.login(run + 90, '준석');
-  const steps = { topic: '걸음 수', unit: 'count', word: '걸음', goal: 100000, dayMax: 30000 };
+  const steps = { topic: '걷기', unit: 'count', word: '걸음', goal: 100000, dayMax: 30000 };
   const r = await room(p, steps), send = async (b) => { const x = await fetch(B + '/api/in', { method: 'POST', body: JSON.stringify(b) }); return { s: x.status, t: await x.text() }; };
   assert.equal((await new Person().call(r + '/shortcut', 'POST', {})).s, 401);
   const c = await p.call(r + '/shortcut', 'POST', {}); assert.equal(c.s, 200, c.error); const code = c.code;

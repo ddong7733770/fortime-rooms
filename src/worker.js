@@ -300,7 +300,7 @@ export default {
         if (!success) throw new Problem('조금 쉬었다가 다시 시도해 주세요', 429);
       }
       if (parts[1] === 'me') {
-        const show = (u) => json({ login: loginReady(env), contact: env.CONTACT || '', user: u && { nick: u.nick, ready: u.ready, links: u.links, rooms: u.rooms } });
+        const show = (u) => json({ login: loginReady(env), ...(env.NOINDEX === '1' && !loginReady(env) ? { missing: ['KAKAO_REST_KEY', 'KAKAO_CLIENT_SECRET'].filter((k) => !env[k]) } : {}), contact: env.CONTACT || '', user: u && { nick: u.nick, ready: u.ready, links: u.links, rooms: u.rooms } });
         if (req.method === 'GET' && parts.length === 2) return show(user);
         if (req.method !== 'POST') throw new Problem('없는 주소예요', 404);
         if (parts[2] === 'out') { const r = json({ ok: true }); r.headers.append('set-cookie', signOut(url)); return r; }

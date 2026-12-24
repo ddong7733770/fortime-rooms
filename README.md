@@ -34,11 +34,13 @@ http://localhost:8787 을 엽니다. 서버 시험은 다른 창에서 `npm test
 2. REST API 키의 리다이렉트 URI에 `https://fortime-rooms.d7733770.workers.dev/auth/kakao/callback`을 넣습니다.
 3. Cloudflare의 `fortime-rooms` 설정에서 비밀 값(Secret)으로 `KAKAO_REST_KEY`, `KAKAO_CLIENT_SECRET`을 넣습니다.
 
+꼭 Secret 종류로 넣습니다. 로그인이 안 켜지면 `/api/me`의 `missing`에 빠진 이름이 나옵니다(시험 기간에만).
+
 이 저장소에는 키를 절대 적지 않습니다.
 
 ## 아이폰 단축어 연결
 
-걷기, 걸음 수, 계단 방에서 아이폰 이용자가 "켜기"를 누르면 `/connect/<방>`에서 연결 코드와 만드는 법을 보여 줍니다. 단축어는 `POST /api/in`으로 `code`, `amount`, `day`, `from`을 보냅니다.
+걷기(걸음 또는 km), 계단 방에서 아이폰 이용자가 "켜기"를 누르면 `/connect/<방>`에서 연결 코드와 만드는 법을 보여 줍니다. 단축어는 `POST /api/in`으로 `code`, `amount`, `day`, `from`을 보냅니다.
 
 - 출처(아이폰, 애플워치)끼리 더하지 않고 하루마다 가장 큰 출처 하나만 씁니다. 출처가 "건강"인 줄은 손으로 적은 것이라 뺍니다.
 - 연결 코드는 방 하나에 보태는 일만 할 수 있고, 저장소에는 되돌릴 수 없는 값만 남깁니다.

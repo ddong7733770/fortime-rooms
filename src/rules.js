@@ -17,7 +17,7 @@ export const UNITS = {
   count: { base: 1, dayMax: null, goalMax: 10000000 },
 };
 export const COUNT_WORDS = ['회', '걸음', '층', '권', '쪽', '개'];
-export const TOPICS = ['달리기', '걷기', '걸음 수', '독서', '공부', '봉사활동', '계단 오르기', '기타'];
+export const TOPICS = ['달리기', '걷기', '독서', '공부', '봉사활동', '계단 오르기', '기타'];
 
 // 건강 앱에서 무엇을 가져올지. 달리기 방은 달리기 운동만, 걷기 방은 움직인 거리 전체입니다
 export function metricOf(room) {
