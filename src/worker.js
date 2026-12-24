@@ -319,7 +319,10 @@ async function shell(req, env, meta) {
   h.delete('etag');
   if (env.NOINDEX === '1' || meta.private) h.set('x-robots-tag', 'noindex');
   const set = (k) => ({ element(e) { e.setAttribute('content', k); } });
+  // 새 버전마다 파일 주소가 달라져 옛 화면 코드가 섞이지 않습니다
+  const v = env.VERSION?.id?.slice(0, 8) || 'dev';
   return new HTMLRewriter()
+    .on('link[href="/app.css"]', { element(e) { e.setAttribute('href', '/app.css?v=' + v); } }).on('script[src="/app.js"]', { element(e) { e.setAttribute('src', '/app.js?v=' + v); } })
     .on('title', { element(e) { e.setInnerContent(meta.title); } })
     .on('meta[property="og:title"]', set(meta.title)).on('meta[property="og:description"]', set(meta.text))
     .on('meta[name="description"]', set(meta.text)).on('meta[property="og:image"]', set(meta.image)).on('meta[property="og:url"]', set(meta.url))

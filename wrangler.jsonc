@@ -5,6 +5,7 @@
   "compatibility_date": "2026-11-01",
   "workers_dev": true,
   "assets": { "directory": "./public", "binding": "ASSETS", "run_worker_first": ["/api/*", "/auth/*", "/r/*", "/", "/new", "/find", "/me", "/welcome", "/privacy", "/connect/*"], "not_found_handling": "none", "html_handling": "none" },
+  "version_metadata": { "binding": "VERSION" },
   "durable_objects": { "bindings": [
     { "name": "ROOMS", "class_name": "Room" },
     { "name": "ACCOUNTS", "class_name": "Account" },
