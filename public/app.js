@@ -122,11 +122,11 @@ function create() {
   const [nickBox, nick] = field('nick', '내 닉네임', { maxlength: 10, required: true, value: me.user?.nick || store.get('ft.nick') || '' });
   let only = false; const modeBox = h('div', {});
   const err = h('p', { class: 'err', role: 'alert' }), btn = h('button', { class: 'cta', type: 'submit' }, '방 열기');
-  const canHealth = () => ['달리기', '걷기'].includes(topic) || (TOPICS[topic][0] === 'count' && ['걸음', '층'].includes(word.value));
+  const canHealth = () => (topic === '달리기' && !IPHONE) || topic === '걷기' || (TOPICS[topic][0] === 'count' && ['걸음', '층'].includes(word.value));
   const modes = () => {
     if (!canHealth()) only = false;
     modeBox.hidden = !canHealth();
-    modeBox.replaceChildren(h('h2', {}, '어떤 기록을 받을까요?'), h('div', { class: 'chips' }, [[false, '직접 입력도 받기'], [true, '건강 앱 기록만']].map(([v, t]) => h('button', { type: 'button', 'aria-pressed': String(only === v), onclick: () => { only = v; modes(); modeBox.querySelector('[aria-pressed=true]').focus(); } }, t))), h('p', { class: 'soft tiny' }, only ? '갤럭시 시험 앱을 쓰는 사람만 보탤 수 있어요. 아이폰은 아직 안 돼요.' : '누구나 보탤 수 있어요. 건강 앱에서 온 기록에는 표시가 붙어요.'));
+    modeBox.replaceChildren(h('h2', {}, '어떤 기록을 받을까요?'), h('div', { class: 'chips' }, [[false, '직접 입력도 받기'], [true, '건강 앱 기록만']].map(([v, t]) => h('button', { type: 'button', 'aria-pressed': String(only === v), onclick: () => { only = v; modes(); modeBox.querySelector('[aria-pressed=true]').focus(); } }, t))), h('p', { class: 'soft tiny' }, only ? topic === '달리기' ? '갤럭시 시험 앱을 쓰는 사람만 보탤 수 있어요. 아이폰은 아직 달리기만 따로 셀 수 없어요.' : '손으로 적는 기록은 받지 않아요. 아이폰은 단축어, 갤럭시는 시험 앱으로 연결해요.' : '누구나 보탤 수 있어요. 건강 앱에서 온 기록에는 표시가 붙어요.'));
   };
   word.addEventListener('change', modes);
   const pick = (t) => {
@@ -219,8 +219,8 @@ function paint() {
       my?.mine ? h('p', { class: 'soft small' }, `나는 지금까지 ${s1(my.mine)} 보탰어요`) : null),
     healthCard(r, my),
     h('section', { class: 'pad' }, h('div', { class: 'head' }, h('h2', {}, '최근 기록')), rows.length ? h('ul', { class: 'rows' }, rows) : h('p', { class: 'soft mid' }, h('br'), '아직 기록이 없어요. 처음으로 보태 보세요.')),
-    h('div', { class: 'foot' }, r.phase === 'ended' ? h('a', { class: 'cta', href: '/new' }, '새 방 만들기') : my?.linked ? h('button', { class: 'cta', 'data-key': 'add', onclick: () => sync(true) }, HEALTH ? '지금 건강 앱 확인하기' : '새로고침') : r.only ? h('p', { class: 'note' }, HEALTH ? '위에서 건강 앱 연결을 켜면 자동으로 보태져요' : '이 방은 건강 앱 기록만 받아요. 갤럭시 시험 앱에서 연결할 수 있어요.') : h('button', { class: 'cta', 'data-key': 'add', onclick: add }, done ? '더 보태기' : '나도 보태기'),
-      h('p', { class: 'soft tiny' }, open ? (my?.linked ? '움직인 만큼 자동으로 더해지고 있어요' : r.only ? '카카오로 시작한 뒤 연결할 수 있어요' : me.user?.ready ? '보탠 기록은 내 계정에 남아요' : '가입하지 않아도 바로 할 수 있어요') : `방은 ${nice(r.closeDay)}에 닫히고 결과만 남아요`)));
+    h('div', { class: 'foot' }, r.phase === 'ended' ? h('a', { class: 'cta', href: '/new' }, '새 방 만들기') : my?.linked ? h('button', { class: 'cta', 'data-key': 'add', onclick: () => sync(true) }, HEALTH ? '지금 건강 앱 확인하기' : '새로고침') : r.only ? h('p', { class: 'note' }, HEALTH ? '위에서 건강 앱 연결을 켜면 자동으로 보태져요' : IPHONE ? (!SHORT.includes(r.metric) ? ['이 방은 달리기 기록만 받아서 아이폰에서는 아직 보탤 수 없어요. ', h('a', { href: '/new' }, '걸음 수 방 만들기')] : me.login ? '위에서 켜기를 누르면 아이폰 건강 기록이 자동으로 보태져요' : '카카오 로그인이 켜지면 아이폰 건강 기록을 연결할 수 있어요') : r.metric === 'run' ? '이 방은 건강 앱 기록만 받아요. 갤럭시 시험 앱에서 연결할 수 있어요.' : '이 방은 건강 앱 기록만 받아요. 아이폰이나 갤럭시 시험 앱에서 연결할 수 있어요.') : h('button', { class: 'cta', 'data-key': 'add', onclick: add }, done ? '더 보태기' : '나도 보태기'),
+      h('p', { class: 'soft tiny' }, open ? (my?.linked ? '움직인 만큼 자동으로 더해지고 있어요' : r.only ? (me.user?.ready || (IPHONE && !SHORT.includes(r.metric)) ? '' : '카카오로 시작한 뒤 연결할 수 있어요') : me.user?.ready ? '보탠 기록은 내 계정에 남아요' : '가입하지 않아도 바로 할 수 있어요') : `방은 ${nice(r.closeDay)}에 닫히고 결과만 남아요`)));
   scrollTo(0, scroll);
   if (focus) document.querySelector(`[data-key="${CSS.escape(focus)}"]`)?.focus({ preventScroll: true });
 }
@@ -237,8 +237,8 @@ const IPHONE = /iPhone/.test(navigator.userAgent) && !HEALTH, SHORT = ['walk', '
 function healthCard(r, my) {
   if (!r.metric || r.phase === 'ended' || (!HEALTH && !IPHONE && !my?.linked)) return null;
   if (IPHONE && !my?.linked) {
-    if (!me.login || r.only) return null;
-    if (!SHORT.includes(r.metric)) return h('section', { class: 'pad' }, h('p', { class: 'note tiny health' }, '아이폰에서는 아직 달리기만 따로 셀 수 없어요. 걷기, 걸음 수, 계단 방에서는 자동으로 보탤 수 있어요.'));
+    if (!me.login) return null;
+    if (!SHORT.includes(r.metric)) return r.only ? null : h('section', { class: 'pad' }, h('p', { class: 'note tiny health' }, '아이폰에서는 아직 달리기만 따로 셀 수 없어요. 걷기, 걸음 수, 계단 방에서는 자동으로 보탤 수 있어요.'));
   }
   const [name, how] = KIND[r.metric], on = Boolean(my?.linked);
   return h('section', { class: 'pad' }, h('div', { class: 'note health' }, h('div', {}, h('b', {}, on ? `${name} 자동으로 보태는 중` : `${name} 자동으로 보태기`), h('p', { class: 'tiny' }, on ? how : `${how}. 다른 방에 연결되어 있으면 이 방으로 옮겨요.`)),
@@ -262,7 +262,7 @@ async function iphone(id) {
   if (!me.user?.ready) { location.replace('/r/' + id); return; }
   let r; try { r = (await api('/' + id)).room; } catch (e) { toast(e.message); return go('/', true); }
   if (location.pathname !== '/connect/' + id) return;
-  if (!SHORT.includes(r.metric) || r.only) { toast('이 방은 단축어로 연결할 수 없어요'); return go('/r/' + id, true); }
+  if (!SHORT.includes(r.metric)) { toast('이 방은 단축어로 연결할 수 없어요'); return go('/r/' + id, true); }
   const copy = (label, text) => h('div', { class: 'copy' }, h('div', {}, h('b', {}, label), h('code', {}, text)), h('button', { class: 'text', 'aria-label': label + ' 복사하기', onclick: async () => { try { await navigator.clipboard.writeText(text); toast('복사했어요'); } catch { prompt('길게 눌러 복사해 주세요', text); } } }, '복사'));
   const [type, unit] = PICK[r.metric], box = h('div', {}), li = (...x) => h('li', {}, ...x), b = (t) => h('b', {}, t);
   const start = async (e) => { e.target.disabled = true; try { const d = await api(`/${id}/shortcut`, 'POST', {}); me = await call('/api/me'); steps(d.code); } catch (x) { toast(x.message); e.target.disabled = false; } };

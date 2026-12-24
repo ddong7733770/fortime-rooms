@@ -94,7 +94,7 @@ test('아이폰 단축어: 기기끼리 겹쳐 세지 않고, 손으로 적은 �
   assert.equal((await send({ code, amount: '1', day: t, from: 'a' })).s, 401); assert.equal((await p.call(r)).me.linked, false);
   assert.equal((await send({ code: c2, amount: '10', day: t, from: 'a' })).s, 200);
   await p.call(r2 + '/link', 'POST', { on: false }); assert.equal((await send({ code: c2, amount: '20', day: t, from: 'a' })).s, 401);
-  assert.equal((await p.call((await room(p, { ...steps, only: true })) + '/shortcut', 'POST', {})).s, 403);
+  assert.equal((await p.call((await room(p, { ...steps, only: true })) + '/shortcut', 'POST', {})).s, 200);
   assert.equal((await p.call((await room(p)) + '/shortcut', 'POST', {})).s, 400);
   assert.equal(JSON.stringify(await p.call('/api/me')).includes('codes'), false);
 });

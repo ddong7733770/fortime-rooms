@@ -159,7 +159,6 @@ export class Room extends DurableObject {
       const now = this.now(), room = this.need(), id = this.member(who), m = id && this.one('SELECT linked FROM members WHERE id = ?', id);
       if (!m?.linked) throw new Problem('건강 앱 연결을 먼저 켜 주세요', 409);
       if (phaseOf(room, now) === 'closed') throw new Problem('닫힌 방이에요', 409);
-      if (src === 'short' && room.only) throw new Problem('이 방은 건강 앱 기록만 받아서 단축어로 보탤 수 없어요', 403);
       let changed = false;
       for (const [day, value] of checkHealth(body, room, m.linked, now)) {
         const rid = `auto:${id}:${day}`, was = this.one('SELECT amount FROM records WHERE id = ?', rid);
@@ -339,7 +338,6 @@ export default {
         if (!member) throw new Problem('카카오로 시작하면 연결할 수 있어요', 401);
         const v = await room.card(), me = account(env, member.id); if (!v) throw new Problem('방을 찾을 수 없어요', 404);
         if (!SHORTCUT.includes(v.metric)) throw new Problem('이 방은 단축어로 연결할 수 없어요');
-        if (v.only) throw new Problem('건강 앱 기록만 받는 방은 단축어로 연결할 수 없어요', 403);
         r = await room.link(true, who, member.nick);
         if (r.ok) {
           const old = await me.link(v.metric, id), code = newCode(member.id, v.metric); await me.code(v.metric, await hash(code)); await me.visit(id, v.name);
