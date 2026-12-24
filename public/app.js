@@ -104,7 +104,7 @@ function home() {
     h('div', { class: 'pad mid', style: null }, h('h1', {}, '혼자는 1분,', h('br'), '모이면 100시간'), h('p', { class: 'soft' }, '목표를 정하고 링크로 불러 함께 채워요')),
     h('div', { class: 'pad' }, h('br'), clover(240, '모두 채워진 네잎클로버')),
     mine.length ? h('section', { class: 'pad' }, h('br'), h('h2', {}, '최근에 들어간 방'), h('ul', { class: 'my' }, mine.map((r) => h('li', {}, h('a', { href: '/r/' + r.id }, h('span', {}, r.name), h('span', { class: 'soft small' }, '들어가기')))))) : null,
-    h('div', { class: 'foot' }, h('a', { class: 'cta', href: '/new' }, '방 만들기'), h('p', { class: 'soft tiny' }, '가입하지 않아도 바로 열 수 있어요'), h('p', {}, h('a', { class: 'soft tiny', href: '/privacy' }, '개인정보 안내'))));
+    h('div', { class: 'foot' }, h('a', { class: 'cta', href: '/new' }, '방 만들기'), h('a', { class: 'cta line next', href: '/find' }, '같이할래요 둘러보기'), h('p', { class: 'soft tiny' }, '가입하지 않아도 바로 열 수 있어요'), h('p', {}, h('a', { class: 'soft tiny', href: '/privacy' }, '개인정보 안내'))));
 }
 
 /* ---------- 방 만들기 ---------- */
@@ -120,13 +120,18 @@ function create() {
   const [capBox, cap] = field('cap', '한 사람이 하루에 보탤 수 있는 최대', { type: 'number', inputmode: 'numeric', min: 1, step: 1 });
   const [endBox, end] = field('end', '언제까지 할까요?', { type: 'date', required: true, min: today, max: shift(today, 90), value: shift(today, 30) }, '오늘부터 최대 90일까지 정할 수 있어요');
   const [nickBox, nick] = field('nick', '내 닉네임', { maxlength: 10, required: true, value: me.user?.nick || store.get('ft.nick') || '' });
-  let only = false; const modeBox = h('div', {});
+  let only = false, pub = store.get('ft.pub') === '1' && Boolean(me.user?.ready); store.set('ft.pub', '');
+  const modeBox = h('div', {}), whoBox = h('div', {}), part = pubFields(10, ''), gate = h('div', { class: 'note' }, h('p', {}, '같이할래요는 카카오로 시작한 뒤 열 수 있어요.'), h('br'), kakao('/new')); gate.querySelector('a').addEventListener('click', () => store.set('ft.pub', '1'));
+  const who = () => {
+    whoBox.replaceChildren(h('h2', {}, '누구와 함께할까요?'), h('div', { class: 'picks' }, [[false, '주변에 공유하기', '링크를 받은 사람만 들어와요. 인원 제한이 없어요.'], [true, '같이할래요', '함께 할 인원을 모집해요. 누구나 찾아서 들어올 수 있어요.']].map(([v, t, d]) => h('button', { type: 'button', 'aria-pressed': String(pub === v), onclick: () => { pub = v; who(); whoBox.querySelector('[aria-pressed=true]').focus(); } }, h('b', {}, t), h('span', {}, d)))), pub ? h('div', { class: 'under' }, me.user?.ready ? part.box : me.login ? gate : h('p', { class: 'note' }, '지금은 카카오 로그인이 꺼져 있어 열 수 없어요.')) : null);
+    btn.disabled = pub && !me.user?.ready;
+  };
   const err = h('p', { class: 'err', role: 'alert' }), btn = h('button', { class: 'cta', type: 'submit' }, '방 열기');
-  const canHealth = () => (topic === '달리기' && !IPHONE) || topic === '걷기' || (TOPICS[topic][0] === 'count' && word.value === '층');
+  const canHealth = () => (!IPHONE || TRY()) && ((topic === '달리기' && !IPHONE) || topic === '걷기' || (TOPICS[topic][0] === 'count' && word.value === '층'));
   const modes = () => {
     if (!canHealth()) only = false;
     modeBox.hidden = !canHealth();
-    modeBox.replaceChildren(h('h2', {}, '어떤 기록을 받을까요?'), h('div', { class: 'chips' }, [[false, '직접 입력도 받기'], [true, '건강 앱 기록만']].map(([v, t]) => h('button', { type: 'button', 'aria-pressed': String(only === v), onclick: () => { only = v; modes(); modeBox.querySelector('[aria-pressed=true]').focus(); } }, t))), h('p', { class: 'soft tiny' }, only ? topic === '달리기' ? '갤럭시 시험 앱을 쓰는 사람만 보탤 수 있어요. 아이폰은 아직 달리기만 따로 셀 수 없어요.' : '손으로 적는 기록은 받지 않아요. 아이폰은 단축어, 갤럭시는 시험 앱으로 연결해요.' : '누구나 보탤 수 있어요. 건강 앱에서 온 기록에는 표시가 붙어요.'));
+    modeBox.replaceChildren(h('h2', {}, '어떤 기록을 받을까요?'), h('div', { class: 'chips' }, [[false, '직접 입력도 받기'], [true, '건강 앱 기록만']].map(([v, t]) => h('button', { type: 'button', 'aria-pressed': String(only === v), onclick: () => { only = v; modes(); modeBox.querySelector('[aria-pressed=true]').focus(); } }, t))), h('p', { class: 'soft tiny' }, only ? '갤럭시 시험 앱을 쓰는 사람만 보탤 수 있어요. 아이폰 앱은 준비 중이에요.' : '누구나 보탤 수 있어요. 건강 앱에서 온 기록에는 표시가 붙어요.'));
   };
   // 걷기는 걸음과 km 중에 고릅니다
   const unitNow = () => (topic === '걷기' && word.value === 'km' ? 'km' : TOPICS[topic][0]);
@@ -142,19 +147,91 @@ function create() {
   pick(topic);
   const form = h('form', { class: 'pad', novalidate: true, onsubmit: async (e) => {
     e.preventDefault(); if (busy) return; err.textContent = '';
-    const unit = unitNow(), body = { topic, unit, word: unit === 'count' ? word.value : '', name: name.value, nick: nick.value, only, goal: Math.round(Number(amount.value) * BASE[unit]), endDay: end.value, dayMax: unit === 'count' ? Number(cap.value) : undefined };
+    const unit = unitNow(), body = { topic, unit, word: unit === 'count' ? word.value : '', name: name.value, nick: nick.value, only, pub: pub ? part.value() : undefined, goal: Math.round(Number(amount.value) * BASE[unit]), endDay: end.value, dayMax: unit === 'count' ? Number(cap.value) : undefined };
     busy = btn.disabled = true;
     try { const r = await api('', 'POST', body); store.set('ft.nick', nick.value.trim()); store.set('ft.new', r.id); go('/r/' + r.id, true); scrollTo(0, 0); }
     catch (x) { err.textContent = x.message; busy = btn.disabled = false; }
   } },
-  h('div', {}, h('h2', {}, '무엇을 같이 채울까요?'), chips), nameBox,
+  whoBox, h('div', {}, h('h2', {}, '무엇을 같이 채울까요?'), chips), nameBox,
   h('div', {}, h('label', { for: 'goal' }, '얼마나 채울까요?'), h('div', { class: 'with' }, amount, word)), capBox, endBox, modeBox, nickBox, err, btn);
-  show(top(), h('div', { class: 'pad' }, h('h1', {}, '방 만들기'), h('br')), form, h('br'));
+  who(); show(top(), h('div', { class: 'pad' }, h('h1', {}, '방 만들기'), h('br')), form, h('br'));
+}
+
+/* 모집 인원과 소개 */
+function pubFields(cap, intro) {
+  const n = h('input', { type: 'number', inputmode: 'numeric', min: 5, max: 100, value: cap, 'aria-label': '모집 인원' }), t = h('textarea', { id: 'intro', maxlength: 60, rows: 2, placeholder: '출근 전에 조용히 읽고 하루를 시작해요', value: intro });
+  const by = (d) => { n.value = Math.min(100, Math.max(5, (Number(n.value) || 5) + d)); };
+  return { box: h('div', {}, h('label', {}, '나를 포함해 몇 명까지?'), h('div', { class: 'cap' }, h('button', { type: 'button', 'aria-label': '한 명 줄이기', onclick: () => by(-1) }, '−'), h('div', {}, n, '명'), h('button', { type: 'button', 'aria-label': '한 명 늘리기', onclick: () => by(1) }, '+')), h('p', { class: 'soft tiny' }, '5명에서 100명까지 정할 수 있어요'),
+    h('label', { for: 'intro', class: 'gapup' }, '어떤 사람과 하고 싶나요? (선택, 60자)'), t, h('p', { class: 'soft tiny' }, '연락처나 만날 장소는 적을 수 없어요. 모집은 언제든 멈출 수 있어요.')), value: () => ({ cap: Number(n.value), intro: t.value }) };
+}
+
+/* ---------- 같이할래요 ---------- */
+const seen = { q: '', topic: '', left: '', sort: 'end' };
+function find() {
+  document.title = '같이할래요, forTime'; let turn = 0, wait;
+  const list = h('div', { class: 'pad', 'aria-live': 'polite' }), chips = h('div', { class: 'chips scroll', role: 'group', 'aria-label': '주제' });
+  const load = async () => {
+    const t = ++turn; let d; try { d = await call('/api/find?' + new URLSearchParams(seen)); } catch (e) { if (t === turn) list.replaceChildren(h('p', { class: 'soft mid' }, h('br'), e.message)); return; }
+    if (t !== turn) return;
+    const any = seen.q.trim() || seen.topic || seen.left;
+    list.replaceChildren(...(d.rooms.length ? [h('p', { class: 'soft small' }, `모집 중인 방 ${d.count}개`), h('ul', { class: 'found' }, d.rooms.map((r) => {
+      const days = Math.round((Date.parse(r.endDay) - Date.parse(d.today)) / 86400000);
+      return h('li', {}, h('a', { href: '/r/' + r.id }, clover(52, '', r.pct / 100), h('div', {}, h('b', {}, r.name), r.intro ? h('p', { class: 'small' }, r.intro) : null, h('p', { class: 'soft tiny' }, `${r.topic}, ${r.pct}% 채움, ${days ? days + '일 뒤 마감' : '오늘 마감'}`)), h('span', { class: 'tag' }, `${r.cap - r.people}자리`)));
+    }))] : [h('div', { class: 'mid none' }, h('p', {}, any ? '맞는 방이 아직 없어요' : '아직 모집 중인 방이 없어요'), h('p', { class: 'soft small' }, '직접 열고 사람을 모아 볼까요?'))]));
+  };
+  const pick = () => { chips.replaceChildren(...['', ...Object.keys(TOPICS)].map((t) => h('button', { type: 'button', 'aria-pressed': String(seen.topic === t), onclick: () => { seen.topic = t; pick(); chips.querySelector('[aria-pressed=true]').focus(); load(); } }, t || '전체'))); };
+  const sel = (key, label, opts) => { const e = h('select', { 'aria-label': label, onchange: () => { seen[key] = e.value; load(); } }, opts.map(([v, t]) => h('option', { value: v }, t))); e.value = seen[key]; return e; };
+  const q = h('input', { type: 'search', maxlength: 20, placeholder: '방 이름이나 주제로 찾기', 'aria-label': '방 찾기', value: seen.q, oninput: () => { seen.q = q.value; clearTimeout(wait); wait = setTimeout(load, 300); } });
+  pick();
+  show(top(meButton('/find')), h('div', { class: 'pad' }, h('h1', {}, '같이할래요'), h('p', { class: 'soft' }, '함께 할 인원을 모집해요.')), h('div', { class: 'pad tools' }, q, chips, h('div', { class: 'two' }, sel('left', '남은 자리', [['', '남은 자리 전체'], ['few', '1~3자리'], ['some', '4~9자리'], ['many', '10자리 이상']]), sel('sort', '순서', [['end', '마감이 가까운 순'], ['seats', '자리가 많은 순'], ['near', '거의 다 채운 순']]))), list,
+    h('div', { class: 'foot' }, h('a', { class: 'cta', href: '/new', onclick: () => store.set('ft.pub', '1') }, '모집하는 방 만들기')));
+  load();
+}
+/* 참여하기 전에 보이는 방 소개 */
+function preview(r) {
+  const left = Math.max(0, r.pub.cap - r.pub.people), s1 = (v) => say(v, r), can = r.phase === 'open' && left > 0;
+  const join = async (e) => { e.target.disabled = true; try { current = await api(`/${r.id}/join`, 'POST'); keep(current.room); await whoami(); paint(); toast('함께하게 됐어요. 첫 기록을 보태 보세요'); } catch (x) { toast(x.message); room(r.id); } };
+  const report = () => { if (!me.user?.ready) return toast('카카오로 시작하면 신고할 수 있어요');
+    const d = h('dialog', { 'aria-labelledby': 'pt', onclose: () => d.remove() }, h('h2', { id: 'pt' }, '이 방을 신고할까요?'), h('p', { class: 'soft' }, '연락처나 만날 장소를 적었거나 불쾌한 내용이 있는 방을 알려 주세요. 신고가 쌓이면 목록에서 숨겨요.'), h('br'), h('button', { class: 'cta', onclick: async () => { d.close(); try { await api(`/${r.id}/report`, 'POST'); toast('신고했어요. 알려 주셔서 고마워요'); } catch (x) { toast(x.message); } } }, '신고하기'), h('p', { class: 'mid' }, h('button', { class: 'text', onclick: () => d.close() }, '닫기'))); document.body.append(d); d.showModal(); };
+  const row = (k, v) => h('div', {}, h('dt', {}, k), h('dd', {}, v));
+  show(top(h('span', { class: 'gap' }), me.user?.ready ? null : meButton('/r/' + r.id), h('button', { class: 'text', onclick: () => invite(r, r.name + ', 같이할래요') }, '공유')),
+    h('div', { class: 'pad mid' }, h('p', { class: 'soft small' }, '같이할래요'), h('h1', {}, r.name), r.pub.intro ? h('p', {}, r.pub.intro) : null),
+    h('div', { class: 'pad' }, h('br'), clover(180, `네잎클로버가 ${Math.floor(share(r) * 100)}퍼센트 채워진 모습`, share(r))), h('div', { class: 'pad mid' }, total(r)),
+    h('dl', { class: 'pad facts' }, row('남은 자리', left ? `${left}자리 (${r.pub.cap}명 중 ${r.pub.people}명 참여)` : '없음'), row('마감', nice(r.endDay)), row('방장', r.host), row('기록', r.only ? '건강 앱 기록만 받아요' : '직접 적어서 보태요'), row('하루 최대', s1(r.dayMax))),
+    h('div', { class: 'foot' }, !can ? h('a', { class: 'cta', href: '/find' }, '다른 방 찾기') : me.user?.ready ? h('button', { class: 'cta', onclick: join }, '함께하기') : me.login ? kakao('/r/' + r.id, '카카오로 시작하고 함께하기') : h('p', { class: 'note' }, '지금은 카카오 로그인이 꺼져 있어 참여할 수 없어요.'),
+      h('p', { class: 'soft tiny' }, can ? '기록과 한마디는 함께하면 볼 수 있어요' : r.phase === 'open' ? '자리가 다 찼어요' : '모집이 끝난 방이에요'), h('p', {}, h('button', { class: 'text soft tiny', onclick: report }, '이 방 신고하기'))));
+}
+/* 방장의 모집 관리 */
+async function manage(r) {
+  if (!me.user?.ready) { location.href = '/auth/kakao?next=' + encodeURIComponent('/r/' + r.id); return; }
+  const on = Boolean(r.pub?.on), f = pubFields(r.pub?.cap || Math.max(10, r.pub?.people || 0), r.pub?.intro || ''), err = h('p', { class: 'err', role: 'alert' }), crew = h('div', {});
+  const send = async (body, msg) => { err.textContent = ''; try { take(await api(`/${r.id}/recruit`, 'POST', body)); await whoami(); d.close(); toast(msg); } catch (x) { err.textContent = x.message; } };
+  const save = () => send(f.value(), on ? '바꿨어요' : r.people > 1 || (r.pub && !r.pub.live) ? '모집을 시작해요' : '같이할래요에 올렸어요');
+  const d = h('dialog', { 'aria-labelledby': 'mt', onclose: () => d.remove() }, h('div', { class: 'step' }, h('h2', { id: 'mt' }, on ? '모집 관리' : '같이할래요에 올리기'), h('button', { class: 'text plain', onclick: () => d.close() }, '닫기')),
+    r.pub?.hidden ? h('p', { class: 'note' }, '신고가 쌓여 목록에서 숨겨진 방이에요.') : null, !r.pub ? h('p', { class: 'soft small' }, '함께 할 인원을 모집해요. 이미 참여한 사람이 있으면 하루 먼저 알린 뒤 공개해요.') : null, h('br'), f.box, err, h('br'),
+    h('button', { class: 'cta', onclick: save }, on ? '저장' : r.pub ? '다시 모집하기' : '올리기'), on ? h('p', { class: 'mid' }, h('button', { class: 'text', onclick: () => send({ on: false }, '모집을 멈췄어요') }, r.pub.live ? '모집 멈추기' : '공개 취소하기')) : null, crew);
+  document.body.append(d); d.showModal();
+  if (r.pub) try {
+    const { people } = await api(`/${r.id}/crew`);
+    crew.append(h('br'), h('h2', {}, `함께하는 사람 ${people.length}명`), h('p', { class: 'soft tiny' }, '7일 동안 기록이 없는 사람은 내보내 자리를 비울 수 있어요'), h('ul', { class: 'rows' }, people.map((p) => h('li', {}, h('div', {}, h('b', {}, p.nick), h('div', { class: 'soft tiny' }, p.host ? '방장' : p.last ? `마지막 기록 ${nice(p.last)}` : '아직 기록이 없어요')), p.can ? h('div', { class: 'acts' }, h('button', { onclick: async (e) => { const b = e.target; if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = '정말 내보내기'; return; } try { take(await api(`/${r.id}/kick`, 'POST', { member: p.id })); b.closest('li').remove(); toast('내보냈어요. 보탠 합계는 남아요'); } catch (x) { err.textContent = x.message; } } }, '내보내기')) : null))));
+  } catch { /* 목록 없이도 관리할 수 있습니다 */ }
+}
+function pubCard(r, my) {
+  const host = my && my.id === r.hostId, p = r.pub, btn = (t) => h('button', { class: 'text', 'data-key': 'pub', onclick: () => manage(r) }, t);
+  if (!p) return host && r.phase === 'open' && me.login ? h('section', { class: 'pad mid' }, btn('같이할래요에 올려 사람 모으기')) : null;
+  if (r.phase !== 'open') return null;
+  const at = new Date(p.from + 9 * 3600000), left = Math.max(0, p.cap - p.people);
+  const text = !p.live ? [`${nice(kst(p.from))} ${at.getUTCHours()}시 ${at.getUTCMinutes()}분부터 공개돼요`, host ? '참여한 사람에게 하루 먼저 알리고 있어요' : '그때부터 누구나 찾아서 들어올 수 있어요. 원하지 않으면 먼저 나갈 수 있어요.'] : [p.hidden ? '목록에서 숨겨진 방' : p.on ? (left ? `같이할래요 모집 중, ${left}자리 남음` : '자리가 다 찼어요') : '모집을 멈춘 방', `${p.cap}명 중 ${p.people}명이 함께해요`];
+  return h('section', { class: 'pad' }, h('div', { class: 'note health' }, h('div', {}, h('b', {}, text[0]), h('p', { class: 'tiny' }, text[1])), host ? btn('관리') : null));
+}
+function exit(r) {
+  const d = h('dialog', { 'aria-labelledby': 'xt', onclose: () => d.remove() }, h('h2', { id: 'xt' }, '이 방에서 나갈까요?'), h('p', { class: 'soft' }, '보탠 합계는 남고, 내 이름과 한마디는 지워져요. 되돌릴 수 없어요.'), h('br'), h('button', { class: 'cta', onclick: async () => { try { await api(`/${r.id}/exit`, 'POST'); store.set('ft.rooms', JSON.stringify(myRooms().filter((x) => x.id !== r.id))); await whoami(); d.close(); go('/'); toast('방에서 나왔어요'); } catch (x) { toast(x.message); } } }, '나가기'), h('p', { class: 'mid' }, h('button', { class: 'text', onclick: () => d.close() }, '계속 함께하기')));
+  document.body.append(d); d.showModal();
 }
 
 /* ---------- 방 ---------- */
 let live = null, current = null;
-function leave() { if (!live) return; const l = live; live = null; clearTimeout(l.retry); clearInterval(l.poll); l.ws?.close(); }
+function leave() { if (!live) return; const l = live; live = null; clearTimeout(l.retry); clearInterval(l.poll); clearTimeout(l.soon); l.ws?.close(); }
 async function room(id) {
   leave(); current = null;
   show(top(), h('p', { class: 'pad soft', role: 'status' }, '방을 불러오고 있어요'));
@@ -177,7 +254,7 @@ function connect(id) {
     if (live !== me) return;
     const ws = me.ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/api/rooms/${id}/live`);
     ws.onopen = () => { me.tries = 0; };
-    ws.onmessage = (e) => { if (live !== me) return; let r; try { r = JSON.parse(e.data); } catch { return; } take({ room: r }); };
+    ws.onmessage = (e) => { if (live !== me) return; let r; try { r = JSON.parse(e.data); } catch { return; } if (r.locked && current?.me) { clearTimeout(me.soon); me.soon = setTimeout(async () => { try { const d = await api('/' + id); if (live === me) take(d); } catch { /* 다음 소식 때 다시 */ } }, Math.random() * 400); return; } take({ room: r }); };
     ws.onclose = () => { if (live === me && !document.hidden) me.retry = setTimeout(start, Math.min(30000, 1000 * 2 ** me.tries++) + Math.random() * 1000); };
   };
   start();
@@ -193,7 +270,7 @@ function take(data) {
 }
 function opened(r) {
   const d = h('dialog', { 'aria-labelledby': 'ot', onclose: () => d.remove() },
-    h('h2', { id: 'ot' }, '방이 열렸어요'), h('p', { class: 'soft' }, '단톡방에 링크를 보내면 누구나 가입 없이 보탤 수 있어요.'), h('br'),
+    h('h2', { id: 'ot' }, '방이 열렸어요'), h('p', { class: 'soft' }, r.pub ? '같이할래요 목록에 올라갔어요. 링크를 보내 직접 부를 수도 있어요.' : '단톡방에 링크를 보내면 누구나 가입 없이 보탤 수 있어요.'), h('br'),
     h('button', { class: 'cta', onclick: () => { d.close(); invite(r, `${r.name}, 같이 채워요`); } }, '링크 보내기'),
     h('p', { class: 'mid' }, h('button', { class: 'text', onclick: () => d.close() }, '방 먼저 볼게요')));
   document.body.append(d); d.showModal();
@@ -203,6 +280,7 @@ function paint() {
   const { room: r, me: my } = current, scroll = scrollY, s1 = (v) => say(v, r), pct = Math.floor(share(r) * 100);
   document.title = r.name;
   if (r.phase === 'closed') return result(r);
+  if (r.locked) return preview(r);
   const done = r.phase === 'done', open = r.phase === 'open';
   const focus = document.activeElement?.dataset?.key;
   const rows = r.records.map((x) => {
@@ -220,10 +298,11 @@ function paint() {
         : !open ? h('p', {}, `마감까지 ${obj(s1(r.total))} 함께 채웠어요`)
         : r.total ? h('p', {}, r.today ? [h('strong', {}, '오늘 ' + s1(r.today)), ' 모였고, '] : '', `${s1(r.goal - r.total)} 남았어요`) : h('p', {}, '첫 기록을 기다리고 있어요'),
       my?.mine ? h('p', { class: 'soft small' }, `나는 지금까지 ${s1(my.mine)} 보탰어요`) : null),
-    healthCard(r, my),
+    pubCard(r, my), healthCard(r, my),
     h('section', { class: 'pad' }, h('div', { class: 'head' }, h('h2', {}, '최근 기록')), rows.length ? h('ul', { class: 'rows' }, rows) : h('p', { class: 'soft mid' }, h('br'), '아직 기록이 없어요. 처음으로 보태 보세요.')),
-    h('div', { class: 'foot' }, r.phase === 'ended' ? h('a', { class: 'cta', href: '/new' }, '새 방 만들기') : my?.linked ? h('button', { class: 'cta', 'data-key': 'add', onclick: () => sync(true) }, HEALTH ? '지금 건강 앱 확인하기' : '새로고침') : r.only ? h('p', { class: 'note' }, HEALTH ? '위에서 건강 앱 연결을 켜면 자동으로 보태져요' : IPHONE ? (!SHORT.includes(r.metric) ? ['이 방은 달리기 기록만 받아서 아이폰에서는 아직 보탤 수 없어요. ', h('a', { href: '/new' }, '걷기 방 만들기')] : me.login ? '위에서 켜기를 누르면 아이폰 건강 기록이 자동으로 보태져요' : '카카오 로그인이 켜지면 아이폰 건강 기록을 연결할 수 있어요') : r.metric === 'run' ? '이 방은 건강 앱 기록만 받아요. 갤럭시 시험 앱에서 연결할 수 있어요.' : '이 방은 건강 앱 기록만 받아요. 아이폰이나 갤럭시 시험 앱에서 연결할 수 있어요.') : h('button', { class: 'cta', 'data-key': 'add', onclick: add }, done ? '더 보태기' : '나도 보태기'),
-      h('p', { class: 'soft tiny' }, open ? (my?.linked ? '움직인 만큼 자동으로 더해지고 있어요' : r.only ? (me.user?.ready || (IPHONE && !SHORT.includes(r.metric)) ? '' : '카카오로 시작한 뒤 연결할 수 있어요') : me.user?.ready ? '보탠 기록은 내 계정에 남아요' : '가입하지 않아도 바로 할 수 있어요') : `방은 ${nice(r.closeDay)}에 닫히고 결과만 남아요`)));
+    h('div', { class: 'foot' }, r.phase === 'ended' ? h('a', { class: 'cta', href: '/new' }, '새 방 만들기') : my?.linked ? h('button', { class: 'cta', 'data-key': 'add', onclick: () => sync(true) }, HEALTH ? '지금 건강 앱 확인하기' : '새로고침') : r.only ? h('p', { class: 'note' }, HEALTH ? '위에서 건강 앱 연결을 켜면 자동으로 보태져요' : TRY() && SHORT.includes(r.metric) ? '위에서 켜기를 누르면 아이폰 건강 기록이 자동으로 보태져요' : IPHONE ? ['이 방은 건강 앱 기록만 받아요. 아이폰 앱은 준비 중이라 아직 보탤 수 없어요. ', h('a', { href: '/new' }, '새 방 만들기')] : '이 방은 건강 앱 기록만 받아요. 갤럭시 시험 앱에서 연결할 수 있어요.') : h('button', { class: 'cta', 'data-key': 'add', onclick: add }, done ? '더 보태기' : '나도 보태기'),
+      h('p', { class: 'soft tiny' }, open ? (my?.linked ? '움직인 만큼 자동으로 더해지고 있어요' : r.only ? (me.user?.ready || (IPHONE && !(TRY() && SHORT.includes(r.metric))) ? '' : '카카오로 시작한 뒤 연결할 수 있어요') : me.user?.ready ? '보탠 기록은 내 계정에 남아요' : '가입하지 않아도 바로 할 수 있어요') : `방은 ${nice(r.closeDay)}에 닫히고 결과만 남아요`)));
+  if (my && my.id !== r.hostId) app.querySelector('.foot').before(h('p', { class: 'mid' }, h('button', { class: 'text soft tiny', 'data-key': 'exit', onclick: () => exit(r) }, '이 방에서 나가기')));
   scrollTo(0, scroll);
   if (focus) document.querySelector(`[data-key="${CSS.escape(focus)}"]`)?.focus({ preventScroll: true });
 }
@@ -237,11 +316,12 @@ const HEALTH = (() => {
   return (cmd, more = {}) => new Promise((ok, no) => { const id = ++n; wait.set(id, [ok, no]); port.postMessage(JSON.stringify({ id, cmd, ...more })); });
 })();
 const IPHONE = /iPhone/.test(navigator.userAgent) && !HEALTH, SHORT = ['walk', 'steps', 'floors'];
+/* 단축어 연결은 시험용이라 이미 연결한 사람에게만 보입니다. 새로 시험하려면 /connect/방코드 를 엽니다 */
+const TRY = () => IPHONE && Object.keys(me.user?.links || {}).some((k) => SHORT.includes(k));
 function healthCard(r, my) {
-  if (!r.metric || r.phase === 'ended' || (!HEALTH && !IPHONE && !my?.linked)) return null;
+  if (!r.metric || r.phase === 'ended' || (!HEALTH && !TRY() && !my?.linked)) return null;
   if (IPHONE && !my?.linked) {
-    if (!me.login) return h('section', { class: 'pad' }, h('p', { class: 'note tiny health' }, '지금은 카카오 로그인이 꺼져 있어 아이폰 건강 기록을 연결할 수 없어요.'));
-    if (!SHORT.includes(r.metric)) return r.only ? null : h('section', { class: 'pad' }, h('p', { class: 'note tiny health' }, '아이폰에서는 아직 달리기만 따로 셀 수 없어요. 걷기, 계단 방에서는 자동으로 보탤 수 있어요.'));
+    if (!SHORT.includes(r.metric)) return null;
   }
   const [name, how] = KIND[r.metric], on = Boolean(my?.linked);
   return h('section', { class: 'pad' }, h('div', { class: 'note health' }, h('div', {}, h('b', {}, on ? `${name} 자동으로 보태는 중` : `${name} 자동으로 보태기`), h('p', { class: 'tiny' }, on ? how : `${how}. 다른 방에 연결되어 있으면 이 방으로 옮겨요.`)),
@@ -382,7 +462,7 @@ function result(r) {
 const MSG = { off: '로그인은 아직 준비 중이에요', again: '시간이 지났어요. 다시 시작해 주세요', cancel: '로그인을 취소했어요', fail: '로그인하지 못했어요. 다시 시도해 주세요', other: '지금 쓰는 계정과 다른 카카오 계정이에요', bye: '탈퇴했어요. 이름과 한마디를 지웠어요' };
 function welcome() {
   document.title = '시작하기, forTime'; if (!me.user) return go('/', true);
-  const q = new URLSearchParams(location.search).get('next') || '/', next = /^\/(r\/[0-9A-Z]{8}|me|new)?$/.test(q) ? q : '/'; if (me.user.ready) return go(next, true);
+  const q = new URLSearchParams(location.search).get('next') || '/', next = /^\/(r\/[0-9A-Z]{8}|me|new|find)?$/.test(q) ? q : '/'; if (me.user.ready) return go(next, true);
   const [nickBox, nick] = field('wnick', '닉네임', { maxlength: 10, required: true, value: me.user.nick || store.get('ft.nick') || '' }, '방에서 다른 사람에게 보이는 이름이에요');
   const adult = h('input', { type: 'checkbox', id: 'adult' }), err = h('p', { class: 'err', role: 'alert' }), btn = h('button', { class: 'cta', type: 'submit' }, '시작하기');
   show(top(), h('div', { class: 'pad' }, h('h1', {}, '반가워요'), h('br')), h('form', { class: 'pad', novalidate: true, onsubmit: async (e) => {
@@ -396,7 +476,7 @@ function mine() {
   const bye = () => { const d = h('dialog', { 'aria-labelledby': 'bt', onclose: () => d.remove() }, h('h2', { id: 'bt' }, '탈퇴할까요?'), h('p', { class: 'soft' }, '방의 합계는 남고, 내 이름과 한마디는 지워져요. 확인을 위해 카카오 로그인을 한 번 더 해요. 되돌릴 수 없어요.'), h('br'),
     h('button', { class: 'cta', onclick: async () => { try { location.href = (await call('/api/me/leave', 'POST')).to; } catch (e) { toast(e.message); } } }, '탈퇴하기'), h('p', { class: 'mid' }, h('button', { class: 'text', onclick: () => d.close() }, '계속 쓰기'))); document.body.append(d); d.showModal(); };
   show(top(), h('div', { class: 'pad' }, h('h1', {}, '내 정보'), h('br')), h('form', { class: 'pad', novalidate: true, onsubmit: async (e) => { e.preventDefault(); try { me = await call('/api/me', 'POST', { nick: nick.value }); toast('저장했어요'); } catch (x) { toast(x.message); } } }, nickBox, h('button', { class: 'cta line', type: 'submit' }, '이름 저장')),
-    h('section', { class: 'pad' }, h('br'), h('h2', {}, '건강 앱 연결'), links.length ? h('ul', { class: 'my' }, links.map(([k, id]) => h('li', {}, h('a', { href: '/r/' + id }, h('span', {}, KIND[k][0]), h('span', { class: 'soft small' }, me.user.rooms.find((x) => x.id === id)?.name || '연결된 방'))))) : h('p', { class: 'soft small' }, HEALTH ? '달리기, 걷기, 계단 방에서 켤 수 있어요' : IPHONE ? '걷기, 계단 방에서 켤 수 있어요' : '아이폰이나 갤럭시 시험 앱에서 켤 수 있어요')),
+    h('section', { class: 'pad' }, h('br'), h('h2', {}, '건강 앱 연결'), links.length ? h('ul', { class: 'my' }, links.map(([k, id]) => h('li', {}, h('a', { href: '/r/' + id }, h('span', {}, KIND[k][0]), h('span', { class: 'soft small' }, me.user.rooms.find((x) => x.id === id)?.name || '연결된 방'))))) : h('p', { class: 'soft small' }, HEALTH ? '달리기, 걷기, 계단 방에서 켤 수 있어요' : IPHONE ? '아이폰 앱을 준비하고 있어요. 지금은 직접 적어서 보태 주세요.' : '갤럭시 시험 앱에서 켤 수 있어요')),
     h('div', { class: 'foot' }, h('button', { class: 'text', onclick: async () => { await call('/api/me/out', 'POST').catch(() => {}); await whoami(); go('/'); } }, '로그아웃'), h('button', { class: 'text soft', onclick: bye }, '탈퇴')));
 }
 function privacy() {
@@ -405,6 +485,7 @@ function privacy() {
     part('저장하는 것', '닉네임, 보탠 기록, 한마디, 응원, 들어간 방 목록이에요.', '카카오로 시작하면 카카오 회원번호를 되돌릴 수 없는 값으로 바꿔 같은 사람인지 알아보는 데만 써요. 카카오 닉네임은 처음 이름 칸을 채우는 데 써요. 이메일과 전화번호는 받지 않아요.'),
     part('건강 앱을 연결하면', '연결한 방의 종류에 맞는 하루 합계 하나만 가져와요. 달리기 거리, 움직인 거리, 걸음 수, 오른 층수 중 하나예요.', '심박수, 체중, 수면, 이동 경로는 읽지 않아요. 가져온 숫자는 그 방 사람들에게 보이고, 광고에 쓰거나 팔지 않아요.', '아이폰 단축어로 연결하면 최근 이틀 기록의 값, 시작 시각, 출처(기기 이름)가 전송돼요. 하루 합계를 내는 데만 쓰고 저장하지 않아요.', '방이나 휴대폰 설정에서 언제든 끌 수 있어요.'),
     part('지우는 때', '방이 닫히면 그 방의 기록과 닉네임을 지우고 합계만 남겨요. 탈퇴하면 계정을 지우고, 열려 있는 방에서는 이름과 한마디를 지워요.'),
+    part('같이할래요에 올리면', '방 이름, 주제, 소개, 진행률, 남은 자리, 방장 닉네임이 누구에게나 보여요. 기록과 한마디는 함께하는 사람에게만 보여요.'),
     part('맡기는 곳', '서버와 저장 공간은 Cloudflare를 써요. 정보가 해외 서버에 저장될 수 있어요.'),
     part('나이', '만 14세 미만은 가입할 수 없어요.'),
     me.contact ? part('문의', me.contact) : null, h('br')));
@@ -417,6 +498,7 @@ function route() {
   leave(); current = null;
   const c = location.pathname.match(/^\/connect\/([0-9A-Z]{8})$/); if (c) return iphone(c[1]);
   if (location.pathname === '/new') return create();
+  if (location.pathname === '/find') return find();
   if (location.pathname === '/me') return mine();
   if (location.pathname === '/welcome') return welcome();
   if (location.pathname === '/privacy') return privacy();

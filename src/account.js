@@ -44,6 +44,14 @@ export class Account extends DurableObject {
   }
   // 같은 움직임이 여러 방에 겹쳐 더해지지 않도록 종류마다 방 하나만 연결합니다
   async link(metric, id) { const me = await this.load(); if (!me) return null; const old = me.links[metric] || null; if (id) me.links[metric] = id; else { delete me.links[metric]; if (me.codes) delete me.codes[metric]; } await this.save(me); return old; }
+  // 동시에 참여하는 '같이할래요' 방 수를 셉니다. 마감이 지난 방은 빼고 셉니다
+  async seat(id, endDay, today) {
+    const me = await this.load(); if (!me) return false;
+    const now = (me.pubs || []).filter((p) => p.endDay >= today && p.id !== id); if (now.length >= RULES.publicRooms) return false;
+    me.pubs = [...now, { id, endDay }]; await this.save(me); return true;
+  }
+  async unvisit(id) { const me = await this.load(); if (!me) return; me.rooms = me.rooms.filter((r) => r.id !== id); await this.save(me); }
+  async unseat(id) { const me = await this.load(); if (!me?.pubs?.some((p) => p.id === id)) return; me.pubs = me.pubs.filter((p) => p.id !== id); await this.save(me); }
   async code(metric, hashed) { const me = await this.load(); if (!me) return; me.codes = { ...me.codes, [metric]: hashed }; await this.save(me); }
   async check(metric, hashed) { const me = await this.load(); return me?.ready && me.links[metric] && me.codes?.[metric] && same(me.codes[metric], hashed) ? { nick: me.nick, room: me.links[metric] } : null; }
   async wipe() { const me = await this.load(); await this.ctx.storage.deleteAll(); return me; }
@@ -78,7 +86,7 @@ export const signOut = (url) => cookie(url, 'ft', '', 0);
 /* ---------- 카카오 로그인 ---------- */
 const AUTH = (env) => env.TEST_KAKAO || 'https://kauth.kakao.com';
 const API = (env) => env.TEST_KAKAO || 'https://kapi.kakao.com';
-const safeNext = (v) => (typeof v === 'string' && /^\/(r\/[0-9A-Z]{8}|me|new)?$/.test(v) ? v : '/');
+const safeNext = (v) => (typeof v === 'string' && /^\/(r\/[0-9A-Z]{8}|me|new|find)?$/.test(v) ? v : '/');
 const back = (url) => `${url.origin}/auth/kakao/callback`;
 async function begin(url, env, data) {
   const state = hex(crypto.getRandomValues(new Uint8Array(16)));

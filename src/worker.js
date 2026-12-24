@@ -1,7 +1,8 @@
 import { DurableObject } from 'cloudflare:workers';
-import { RULES, SHORTCUT, Problem, readShortcut, checkHealth, checkRecord, checkRoom, closeTime, dayOf, metricOf, phaseOf } from './rules.js';
+import { Lobby } from './lobby.js';
+import { RULES, DAY, SHORTCUT, checkPub, isPublic, Problem, readShortcut, checkHealth, checkRecord, checkRoom, closeTime, dayOf, metricOf, phaseOf } from './rules.js';
 import { Account, Keys, account, auth, leave, loginReady, newCode, readCode, signOut, whoIs } from './account.js';
-export { Account, Keys };
+export { Account, Keys, Lobby };
 
 const ALPHABET = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ'; // 0·O, 1·I처럼 헷갈리는 글자는 뺐습니다
 const ID = /^[2-9A-HJ-NP-Z]{8}$/;
@@ -20,11 +21,13 @@ export class Room extends DurableObject {
       CREATE TABLE IF NOT EXISTS records (id TEXT PRIMARY KEY, member INTEGER NOT NULL, amount INTEGER NOT NULL, day TEXT NOT NULL, note TEXT NOT NULL, at INTEGER NOT NULL);
       CREATE INDEX IF NOT EXISTS records_day ON records (day);
       CREATE INDEX IF NOT EXISTS records_member ON records (member, day);
-      CREATE TABLE IF NOT EXISTS cheers (record TEXT NOT NULL, member TEXT NOT NULL, PRIMARY KEY (record, member));`);
+      CREATE TABLE IF NOT EXISTS cheers (record TEXT NOT NULL, member TEXT NOT NULL, PRIMARY KEY (record, member));
+      CREATE TABLE IF NOT EXISTS reports (member TEXT PRIMARY KEY, at INTEGER NOT NULL);`);
     // 먼저 만들어진 방에도 새 칸을 더합니다
     const has = (t, c) => this.sql.exec(`SELECT 1 FROM pragma_table_info('${t}') WHERE name = ?`, c).toArray().length > 0;
     if (!has('records', 'src')) this.sql.exec("ALTER TABLE records ADD COLUMN src TEXT NOT NULL DEFAULT 'hand'");
     if (!has('members', 'linked')) this.sql.exec('ALTER TABLE members ADD COLUMN linked TEXT');
+    if (!has('members', 'joined')) this.sql.exec('ALTER TABLE members ADD COLUMN joined INTEGER');
   }
   now() { return Date.now() + Number(this.env.TEST_SHIFT_MS || 0); }
   load() { const r = this.sql.exec('SELECT v FROM room').toArray()[0]; return r ? JSON.parse(r.v) : null; }
@@ -38,7 +41,7 @@ export class Room extends DurableObject {
     const m = this.one('SELECT id FROM members WHERE token = ?', who.key);
     if (m) { if (nick) this.sql.exec('UPDATE members SET nick = ? WHERE id = ?', nick, m.id); return m.id; }
     if (!nick) return null;
-    return this.one('INSERT INTO members (token, nick) VALUES (?, ?) RETURNING id', who.key, nick).id;
+    return this.one('INSERT INTO members (token, nick, joined) VALUES (?, ?, ?) RETURNING id', who.key, nick, this.now()).id;
   }
   adopt(who) {
     const old = this.one('SELECT id FROM members WHERE token = ?', who.device);
@@ -51,12 +54,25 @@ export class Room extends DurableObject {
     this.sql.exec('DELETE FROM members WHERE id = ?', old.id);
     const room = this.load(); if (room.hostId === old.id) { room.hostId = mine.id; this.save(room); }
   }
+  // 자리를 차지하는 사람 수. 나갔거나 탈퇴한 사람은 빼고 셉니다
+  crowd() { return this.one("SELECT COUNT(*) AS n FROM members WHERE token NOT LIKE 'gone:%'").n; }
+  // '같이할래요' 방은 참여한 사람만 기록을 남기고 응원할 수 있습니다
+  inside(room, who, now) { if (isPublic(room, now) && !this.member(who)) throw new Problem(who?.user ? '함께하기를 먼저 눌러 주세요' : '카카오로 시작하면 함께할 수 있어요', who?.user ? 403 : 401); }
+  cover(v) { return { ...v, records: [], locked: true }; }
+  async wake(room) { const now = this.now(), end = closeTime(room); await this.ctx.storage.setAlarm(room.pub && room.pub.from > now ? Math.min(room.pub.from, end) : end); }
+  async list(room, now) {
+    if (!room.pub) return;
+    const t = room.result || this.totals(now), people = this.crowd(), row = { open: isPublic(room, now) && room.pub.on && !room.pub.hidden && phaseOf(room, now) === 'open', name: room.name, topic: room.topic, intro: room.pub.intro, cap: room.pub.cap, people, pct: Math.min(100, Math.floor((t.total / room.goal) * 100)), endDay: room.endDay };
+    const key = JSON.stringify(row); if (key === this.sent) return;
+    this.turn = Math.max((this.turn || 0) + 1, Date.now());
+    try { await this.env.LOBBY.get(this.env.LOBBY.idFromName('main')).put(room.id, this.turn, row); this.sent = key; } catch (e) { console.error('lobby', e); }
+  }
   // 닫힌 방은 사람과 기록을 지우고 결과 숫자만 남깁니다
   tidy(room, now) {
     if (phaseOf(room, now) !== 'closed' || room.result) return room;
     room.result = this.totals(now);
     room.host = '';
-    this.sql.exec('DELETE FROM cheers'); this.sql.exec('DELETE FROM records'); this.sql.exec('DELETE FROM members');
+    this.sql.exec('DELETE FROM cheers'); this.sql.exec('DELETE FROM records'); this.sql.exec('DELETE FROM members'); this.sql.exec('DELETE FROM reports');
     this.save(room);
     return room;
   }
@@ -73,6 +89,7 @@ export class Room extends DurableObject {
       (SELECT COUNT(*) FROM cheers c WHERE c.record = r.id) AS cheers
       FROM records r JOIN members m ON m.id = r.member ORDER BY r.at DESC, r.rowid DESC LIMIT 30`).toArray();
     return { id: room.id, name: room.name, topic: room.topic, unit: room.unit, word: room.word, goal: room.goal, dayMax: room.dayMax, only: Boolean(room.only), metric: metricOf(room),
+      pub: room.pub ? { cap: room.pub.cap, intro: room.pub.intro, on: room.pub.on, from: room.pub.from, hidden: Boolean(room.pub.hidden), live: isPublic(room, now), people: room.result ? 0 : this.crowd() } : null,
       endDay: room.endDay, startDay: dayOf(room.createdAt), doneDay: room.doneAt ? dayOf(room.doneAt) : null, host: room.host, hostId: room.hostId, phase, closeDay: dayOf(closeTime(room)), ...sum, records, now };
   }
   async guard(fn) { try { return { ok: true, data: await fn() }; } catch (e) { if (e instanceof Problem) return { ok: false, status: e.status, error: e.message }; throw e; } }
@@ -87,14 +104,16 @@ export class Room extends DurableObject {
       if (this.load()) return null; // 아주 드물게 코드가 겹치면 새 코드를 뽑습니다
       const now = this.now();
       const spec = checkRoom(body, now);
-      const room = { id, ...spec, createdAt: now, doneAt: null };
+      const pub = body.pub ? { ...checkPub(body.pub), on: true, from: now } : null;
+      if (pub && !who.user) throw new Problem('카카오로 시작하면 같이할래요에 올릴 수 있어요', 401);
+      const room = { id, ...spec, createdAt: now, doneAt: null, pub };
       room.hostId = this.member(who, spec.host);
       this.save(room);
-      await this.ctx.storage.setAlarm(closeTime(room));
-      return { id };
+      await this.wake(room); await this.list(room, now);
+      return { id, endDay: room.endDay };
     });
   }
-  async read(who) { return this.guard(() => { const now = this.now(); const room = this.need(); const me = this.me(room, who); return { room: this.view(this.need(), now), me }; }); }
+  async read(who) { return this.guard(() => { const now = this.now(); const room = this.need(); const me = this.me(room, who), v = this.view(this.need(), now); return { room: v.pub?.live && !me && v.phase !== 'closed' ? this.cover(v) : v, me }; }); }
   async card() { const r = this.load(); if (!r) return null; const v = this.view(r, this.now()); v.records = []; return v; }
   async add(body, who) {
     return this.guard(async () => {
@@ -105,6 +124,7 @@ export class Room extends DurableObject {
         if (phase === 'closed') throw new Problem('닫힌 방이에요', 409);
         const rec = checkRecord(body, room, now);
         if (this.one('SELECT 1 AS x FROM records WHERE id = ?', rec.id)) throw new Problem('다시 시도해 주세요', 409);
+        this.inside(room, who, now);
         if (room.only) throw new Problem('이 방은 건강 앱 기록만 받아요', 403);
         const known = this.member(who);
         if (known && this.one('SELECT linked FROM members WHERE id = ?', known).linked) throw new Problem('건강 앱 기록이 자동으로 더해지고 있어요', 409);
@@ -139,6 +159,7 @@ export class Room extends DurableObject {
       const now = this.now(), room = this.need();
       if (phaseOf(room, now) === 'closed') throw new Problem('닫힌 방이에요', 409);
       if (!this.one('SELECT 1 AS x FROM records WHERE id = ?', recordId)) throw new Problem('지워진 기록이에요', 404);
+      this.inside(room, who, now);
       this.sql.exec('INSERT OR IGNORE INTO cheers (record, member) VALUES (?, ?)', recordId, who.key);
       return this.publish(this.need(), now, who);
     });
@@ -149,6 +170,7 @@ export class Room extends DurableObject {
       const now = this.now(), room = this.need(), phase = phaseOf(room, now);
       if (!metricOf(room)) throw new Problem('이 방은 건강 앱과 연결할 수 없어요');
       if (on && phase !== 'open' && phase !== 'done') throw new Problem('끝난 방이에요', 409);
+      if (on) this.inside(room, who, now);
       if (on) { const id = this.member(who, nick); this.sql.exec('UPDATE members SET linked = COALESCE(linked, ?) WHERE id = ?', dayOf(now), id); }
       else { const id = this.member(who); if (id) this.sql.exec('UPDATE members SET linked = NULL WHERE id = ?', id); }
       return this.publish(this.need(), now, who);
@@ -175,12 +197,70 @@ export class Room extends DurableObject {
       return this.publish(room, now, who);
     });
   }
+  // '같이할래요' 참여. 자리는 방마다 한 곳에서 차례로 처리해 정원을 넘지 않습니다
+  async join(who, nick) {
+    return this.guard(() => {
+      const now = this.now(), room = this.need(), phase = phaseOf(room, now);
+      if (!isPublic(room, now)) throw new Problem('바로 보탤 수 있는 방이에요', 409);
+      if (!this.member(who)) {
+        if (phase !== 'open') throw new Problem(phase === 'done' ? '이미 목표를 달성한 방이에요' : '끝난 방이에요', 409);
+        if (this.crowd() >= room.pub.cap) throw new Problem('방금 자리가 다 찼어요', 409);
+        this.member(who, nick);
+      }
+      return this.publish(this.need(), now, who);
+    });
+  }
+  // 나간 사람의 합계는 두고 이름과 한마디만 지웁니다
+  drop(id, key, label) {
+    this.sql.exec('UPDATE members SET nick = ?, token = ?, linked = NULL WHERE id = ?', label, `gone:${crypto.randomUUID()}`, id);
+    this.sql.exec("UPDATE records SET note = '' WHERE member = ?", id); this.sql.exec('DELETE FROM cheers WHERE member = ?', key);
+  }
+  host(room, who) { const id = this.member(who); if (!who?.user || !id || this.need().hostId !== id) throw new Problem('방장만 할 수 있어요', 403); return id; }
+  async exit(who) {
+    return this.guard(() => {
+      const now = this.now(), room = this.need(), id = this.member(who); if (!id || phaseOf(room, now) === 'closed') throw new Problem('참여 중인 방이 아니에요', 409);
+      if (this.need().hostId === id) throw new Problem('방장은 나갈 수 없어요', 409);
+      this.drop(id, who.key, '나간 사람'); this.publish(this.need(), now); return { ok: true };
+    });
+  }
+  idle(room, now) {
+    return this.sql.exec(`SELECT m.id, m.nick, m.token, COALESCE(m.joined, ?) AS joined, (SELECT MAX(at) FROM records r WHERE r.member = m.id) AS last, (SELECT COALESCE(SUM(amount), 0) FROM records r WHERE r.member = m.id) AS mine FROM members m WHERE m.token NOT LIKE 'gone:%' ORDER BY m.id`, room.createdAt).toArray()
+      .map((m) => ({ ...m, can: m.id !== room.hostId && now - Math.max(m.joined, m.last || 0) >= RULES.idleDays * DAY }));
+  }
+  async crew(who) { return this.guard(() => { const now = this.now(); this.host(this.need(), who); const room = this.need(); return { people: this.idle(room, now).map((m) => ({ id: m.id, nick: m.nick, mine: m.mine, last: m.last ? dayOf(m.last) : null, can: m.can, host: m.id === room.hostId })) }; }); }
+  async kick(who, id) {
+    return this.guard(() => {
+      const now = this.now(); this.host(this.need(), who); const room = this.need(), m = this.idle(room, now).find((x) => x.id === id); if (!m) throw new Problem('이미 나간 사람이에요', 404);
+      if (!m.can) throw new Problem(`${RULES.idleDays}일 동안 기록이 없는 사람만 내보낼 수 있어요`, 403);
+      this.drop(m.id, m.token, '나간 사람'); return { ...this.publish(room, now, who), out: m.token.startsWith('u:') ? m.token.slice(2) : null };
+    });
+  }
+  // 모집 시작, 멈춤, 인원과 소개 바꾸기
+  async recruit(who, body) {
+    return this.guard(async () => {
+      const now = this.now(); this.host(this.need(), who); const room = this.need(), before = room.pub;
+      if (phaseOf(room, now) !== 'open') throw new Problem('끝난 방이에요', 409);
+      if (body.on === false) { if (!before) throw new Problem('모집 중인 방이 아니에요', 409); if (now < before.from) room.pub = null; else before.on = false; }
+      else {
+        const next = checkPub(body), people = this.crowd(); if (next.cap < people) throw new Problem(`지금 ${people}명이 함께하고 있어요. 그보다 적게 줄일 수 없어요`);
+        room.pub = { ...before, ...next, on: true, from: before ? before.from : people > 1 ? now + RULES.noticeHours * 3600000 : now };
+      }
+      this.save(room); await this.wake(room); return this.publish(room, now, who);
+    });
+  }
+  async report(who) {
+    return this.guard(() => {
+      const now = this.now(), room = this.need(); if (!isPublic(room, now)) throw new Problem('신고할 수 없는 방이에요', 409);
+      this.sql.exec('INSERT OR IGNORE INTO reports (member, at) VALUES (?, ?)', who.key, now);
+      if (!room.pub.hidden && this.one('SELECT COUNT(*) AS n FROM reports').n >= RULES.hideReports) { room.pub.hidden = true; this.save(room); this.publish(room, now); }
+      return { ok: true };
+    });
+  }
   // 탈퇴하면 합계는 두고 이름과 한마디만 지웁니다
   async forget(key) {
     const room = this.load(), m = room && this.one('SELECT id FROM members WHERE token = ?', key); if (!m) return;
-    this.sql.exec('UPDATE members SET nick = ?, token = ?, linked = NULL WHERE id = ?', '탈퇴한 사람', `gone:${crypto.randomUUID()}`, m.id);
-    this.sql.exec("UPDATE records SET note = '' WHERE member = ?", m.id); this.sql.exec('DELETE FROM cheers WHERE member = ?', key);
-    if (room.hostId === m.id) { room.host = '탈퇴한 사람'; this.save(room); }
+    this.drop(m.id, key, '탈퇴한 사람');
+    if (room.hostId === m.id) { room.host = '탈퇴한 사람'; if (room.pub) room.pub.on = false; this.save(room); }
     this.publish(room, this.now());
   }
   // 합계가 목표에 닿으면 달성 시각을 적고, 기록이 지워져 모자라면 되돌립니다
@@ -188,24 +268,27 @@ export class Room extends DurableObject {
     const { total } = this.totals(now), before = room.doneAt;
     if (total >= room.goal && !room.doneAt) room.doneAt = now;
     if (total < room.goal && room.doneAt) room.doneAt = null;
-    if (before !== room.doneAt) { this.save(room); await this.ctx.storage.setAlarm(closeTime(room)); }
+    if (before !== room.doneAt) { this.save(room); await this.wake(room); }
   }
   publish(room, now, who) {
     const me = who ? this.me(room, who) : null;
-    const v = this.view(room, now), msg = JSON.stringify(v);
+    // 공개 방은 기록을 뺀 소식만 보내고, 참여한 사람의 화면이 따로 다시 읽습니다
+    const v = this.view(room, now), msg = JSON.stringify(v.pub?.live && v.phase !== 'closed' ? this.cover(v) : v);
     for (const ws of this.ctx.getWebSockets()) { try { ws.send(msg); } catch { /* 끊긴 연결 */ } }
+    this.ctx.waitUntil(this.list(room, now));
     return { room: v, me };
   }
   async alarm() {
     const room = this.load(); if (!room) return;
     const now = this.now();
-    if (phaseOf(room, now) === 'closed') this.tidy(room, now); else await this.ctx.storage.setAlarm(closeTime(room));
+    if (phaseOf(room, now) === 'closed') this.tidy(room, now); else await this.wake(room);
+    if (room.pub) this.publish(this.load(), now);
   }
   async fetch() {
     if (!this.load()) return new Response(null, { status: 404 });
     const [client, server] = Object.values(new WebSocketPair());
     this.ctx.acceptWebSocket(server);
-    server.send(JSON.stringify(this.view(this.load(), this.now())));
+    const v = this.view(this.load(), this.now()); server.send(JSON.stringify(v.pub?.live && v.phase !== 'closed' ? this.cover(v) : v));
     return new Response(null, { status: 101, webSocket: client });
   }
   webSocketMessage() {}
@@ -243,6 +326,12 @@ async function shell(req, env, meta) {
     .transform(new Response(res.body, { status: meta.status || 200, headers: h }));
 }
 
+const FULL = `같이할래요 방은 동시에 ${RULES.publicRooms}개까지 함께할 수 있어요`;
+// 방에서 나가면 자리와 건강 앱 연결, 내 방 목록을 함께 정리합니다
+async function forgetRoom(env, user, id) {
+  const me = account(env, user.id); await me.unseat(id); await me.unvisit(id);
+  for (const [k, v] of Object.entries(user.links || {})) if (v === id) await me.link(k, null);
+}
 // 아이폰 단축어가 부르는 주소. 답은 단축어 알림에 그대로 보이는 글자입니다
 async function shortcut(req, env) {
   const text = (t, status = 200) => new Response(t, { status, headers: { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' } });
@@ -280,6 +369,7 @@ export default {
         return shell(req, env, { title: room.name, text: cardText(room), image: `${url.origin}/og/${pct}.png`, url: `${url.origin}/r/${id}`, private: true });
       }
       if (parts[1] === 'in' && parts.length === 2) return await shortcut(req, env);
+      if (parts[1] === 'find' && parts.length === 2 && req.method === 'GET') return json(await env.LOBBY.get(env.LOBBY.idFromName('main')).find(Object.fromEntries(url.searchParams)));
       if (parts[1] !== 'rooms' && parts[1] !== 'me') throw new Problem('없는 주소예요', 404);
       const write = req.method !== 'GET';
       if (write) {
@@ -313,11 +403,13 @@ export default {
       const who = member ? { key: 'u:' + member.id, device: token, user: true } : token ? { key: token, device: token, user: false, limit: loginReady(env) } : null;
       if (parts.length === 2 && req.method === 'POST') {
         const b = await body();
+        if (b.pub && !member) throw new Problem('카카오로 시작하면 같이할래요에 올릴 수 있어요', 401);
+        if (b.pub && (member.pubs || []).filter((p) => p.endDay >= dayOf(Date.now())).length >= RULES.publicRooms) throw new Problem(FULL, 409);
         for (let i = 0; i < 5; i++) {
           const id = newId();
           const r = await env.ROOMS.get(env.ROOMS.idFromName(id)).create(id, b, who);
           if (!r.ok) throw new Problem(r.error, r.status);
-          if (r.data) { if (member) await account(env, member.id).visit(id, b.name.trim()); return json(r.data, 201); }
+          if (r.data) { if (member) { await account(env, member.id).visit(id, b.name.trim()); if (b.pub) await account(env, member.id).seat(id, r.data.endDay, dayOf(Date.now())); } return json({ id }, 201); }
         }
         throw new Problem('다시 시도해 주세요', 503);
       }
@@ -330,10 +422,26 @@ export default {
       }
       let r;
       const m = `${req.method} ${parts.length}${parts[3] ? ' ' + parts[3] : ''}${parts[5] ? ' ' + parts[5] : ''}`;
-      if (m === 'GET 3') { r = await room.read(who); if (r.ok && member && r.data.me) await account(env, member.id).visit(id, r.data.room.name); }
+      if (m === 'GET 3') { r = await room.read(who); if (r.ok && member && r.data.me) await account(env, member.id).visit(id, r.data.room.name); if (r.ok && member?.pubs?.some((p) => p.id === id) && (!r.data.me || r.data.room.phase !== 'open')) await account(env, member.id).unseat(id); }
       else if (m === 'POST 4 records') { r = await room.add(await body(), who); if (r.ok && member) await account(env, member.id).visit(id, r.data.room.name); }
       else if (m === 'DELETE 5 records') r = await room.remove(decodeURIComponent(parts[4]), who);
       else if (m === 'POST 6 records cheer') r = await room.cheer(decodeURIComponent(parts[4]), who);
+      else if (m === 'POST 4 join') {
+        if (!member) throw new Problem('카카오로 시작하면 함께할 수 있어요', 401);
+        const v = await room.card(), me = account(env, member.id); if (!v) throw new Problem('방을 찾을 수 없어요', 404);
+        const had = member.pubs?.some((p) => p.id === id);
+        if (!(await me.seat(id, v.endDay, dayOf(Date.now())))) throw new Problem(FULL, 409);
+        r = await room.join(who, member.nick);
+        if (r.ok) await me.visit(id, v.name); else if (!had) await me.unseat(id);
+      }
+      else if (m === 'POST 4 exit') { r = await room.exit(who); if (r.ok && member) await forgetRoom(env, member, id); }
+      else if (m === 'GET 4 crew') r = await room.crew(who);
+      else if (m === 'POST 4 kick') {
+        r = await room.kick(who, (await body()).member);
+        if (r.ok) { const { out, ...rest } = r.data; if (out) { const other = await account(env, out).get(); if (other) await forgetRoom(env, { id: out, ...other }, id); } r.data = rest; }
+      }
+      else if (m === 'POST 4 recruit') { r = await room.recruit(who, await body()); if (r.ok) { if (r.data.room.pub) await account(env, member.id).seat(id, r.data.room.endDay, dayOf(Date.now())); else await account(env, member.id).unseat(id); } }
+      else if (m === 'POST 4 report') { if (!member) throw new Problem('카카오로 시작하면 신고할 수 있어요', 401); r = await room.report(who); }
       else if (m === 'POST 4 shortcut') {
         if (!member) throw new Problem('카카오로 시작하면 연결할 수 있어요', 401);
         const v = await room.card(), me = account(env, member.id); if (!v) throw new Problem('방을 찾을 수 없어요', 404);

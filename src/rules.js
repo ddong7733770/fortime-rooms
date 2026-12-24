@@ -8,6 +8,12 @@ export const RULES = {
   backDays: 6, // 며칠 전 기록까지 넣을 수 있는지
   bigShare: 0.3, // 한 번에 목표의 이 비율을 넘으면 되묻기
   guestRecords: 3, // 가입하지 않은 사람이 방마다 남길 수 있는 기록 수
+  capMin: 5, capMax: 100, // '같이할래요' 방의 인원
+  publicRooms: 5, // 한 사람이 동시에 참여할 수 있는 '같이할래요' 방
+  noticeHours: 24, // 링크로만 열었던 방을 공개로 바꿀 때 참여자에게 먼저 알리는 시간
+  idleDays: 7, // 이만큼 기록이 없으면 방장이 내보낼 수 있음
+  hideReports: 3, // 이만큼 신고가 쌓이면 목록에서 숨김
+  introMax: 60,
   nameMax: 20, nickMax: 10, noteMax: 30,
 };
 // 저장은 항상 정수로 합니다. 거리는 m, 시간은 분, 횟수는 그대로.
@@ -25,6 +31,13 @@ export function metricOf(room) {
   if (room.unit === 'count') return room.word === '걸음' ? 'steps' : room.word === '층' ? 'floors' : null;
   return null;
 }
+
+// '같이할래요' 모집 조건
+export function checkPub(b) {
+  if (!b || !Number.isInteger(b.cap) || b.cap < RULES.capMin || b.cap > RULES.capMax) throw new Problem(`인원은 ${RULES.capMin}명에서 ${RULES.capMax}명까지 정할 수 있어요`);
+  return { cap: b.cap, intro: cleanText(b.intro ?? '', RULES.introMax, '소개', false) };
+}
+export const isPublic = (room, now) => Boolean(room.pub && now >= room.pub.from);
 
 export const dayOf = (ms) => new Date(ms + KST).toISOString().slice(0, 10);
 export const startOf = (day) => Date.parse(day + 'T00:00:00Z') - KST;
