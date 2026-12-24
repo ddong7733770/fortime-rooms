@@ -24,7 +24,7 @@ with sync_playwright() as p:
     g=person(True); g.goto(url); shot(g,'L5-app-off'); kakao(2); g.click('text=켜기'); g.wait_for_selector('#adult'); g.fill('#wnick','하린'); g.check('#adult'); g.click('form .cta'); g.wait_for_url(url); g.click('text=켜기')
     expect(a.locator('.big')).to_have_text('7.2km'); expect(g.locator('.health')).to_contain_text('보태는 중'); g.wait_for_timeout(2700); shot(g,'L6-app-on')
     g.evaluate('__n.amount=5000; ForTimeNative.onmessage({data:JSON.stringify({event:"resume"})})'); expect(a.locator('.big')).to_have_text('9km'); assert a.locator('.rows .tag').count()==1; shot(a,'L7-room-tag')
-    g.click('text=지금 건강 앱 확인하기'); expect(g.locator('#toast')).to_contain_text('새로 더할')
+    g.wait_for_timeout(600); g.click('text=지금 건강 앱 확인하기'); expect(g.locator('#toast')).to_contain_text('새로 더할')
     g.goto(B+'/me'); shot(g,'L8-me'); g.goto(B+'/privacy'); shot(g,'L9-privacy'); g.goto(url); g.click('text=끄기'); expect(g.locator('.foot')).to_contain_text('나도 보태기')
     g.goto(B+'/me'); kakao(2); g.click('text=탈퇴'); g.click('dialog .cta'); expect(g.locator('#toast')).to_contain_text('탈퇴했어요'); expect(a.locator('.rows')).to_contain_text('탈퇴한 사람'); expect(a.locator('.big')).to_have_text('9km')
     m.goto(B+'/me'); m.click('text=로그아웃'); expect(m.locator('.top')).to_contain_text('로그인')

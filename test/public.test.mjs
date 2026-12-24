@@ -12,7 +12,7 @@ class P {
   static n = Date.now() % 1e9 * 100;
 }
 let n = 0; const mark = 'q' + (Date.now() % 1e7);
-const open = async (p, o = {}) => { if (++n % 9 === 0) await zz(61000); const r = await p.call('/api/rooms', 'POST', { topic: '독서', unit: 'hour', name: '독서 ' + mark, nick: '방장', goal: 3000, endDay: day(20), pub: { cap: 5, intro: '출근 전에 조용히 읽어요' }, ...o }); assert.equal(r.s, 201, r.error); return '/api/rooms/' + r.id; };
+const open = async (p, o = {}) => { if (++n % 9 === 0) await zz(61000); const r = await p.call('/api/rooms', 'POST', { topic: '독서', unit: 'hour', name: '독서 ' + mark, nick: '방장', about: '출근 전에 조용히 읽어요', goal: 3000, endDay: day(20), pub: { cap: 5 }, ...o }); assert.equal(r.s, 201, r.error); return '/api/rooms/' + r.id; };
 const find = (q = {}) => new P().call('/api/find?' + new URLSearchParams({ q: mark, ...q }));
 const rec = (o = {}) => ({ id: uuid(), amount: 60, nick: '민지', note: '비밀 한마디', day: day(), ...o });
 
@@ -52,7 +52,7 @@ test('방장만 모집을 멈추고, 인원은 지금보다 줄일 수 없고, �
   const h = await new P().login('방장'), m = await new P().login('민지'), r = await open(h, { name: '모집 ' + mark, topic: '기타' }), f = async () => { await zz(250); return (await find({ topic: '기타' })).count; };
   assert.equal(await f(), 1); assert.equal((await m.call(r + '/recruit', 'POST', { on: false })).s, 403);
   assert.equal((await h.call(r + '/recruit', 'POST', { on: false })).s, 200); assert.equal(await f(), 0); assert.equal((await m.call(r + '/join', 'POST')).s, 200);
-  assert.equal((await h.call(r + '/recruit', 'POST', { cap: 4 })).s, 400); assert.equal((await h.call(r + '/recruit', 'POST', { cap: 6, intro: '010-1234-5678' })).s, 400);
+  assert.equal((await h.call(r + '/recruit', 'POST', { cap: 4 })).s, 400); assert.equal((await h.call(r + '/recruit', 'POST', { cap: 10001 })).s, 400); assert.equal((await h.call(r + '/about', 'POST', { about: '010-1234-5678' })).s, 400);
   assert.equal((await h.call(r + '/recruit', 'POST', { cap: 6, intro: '반가워요' })).room.pub.cap, 6); assert.equal(await f(), 1);
   const c = await h.call(r + '/crew'); assert.equal(c.people.length, 2); assert.equal((await m.call(r + '/crew')).s, 403); assert.equal((await h.call(r + '/kick', 'POST', { member: c.people[1].id })).s, 403);
   for (let i = 0; i < 3; i++) { const p = await new P().login('신고' + i); assert.equal((await p.call(r + '/report', 'POST')).s, 200); assert.equal((await p.call(r + '/report', 'POST')).s, 200); if (i === 0) assert.equal(await f(), 1); }

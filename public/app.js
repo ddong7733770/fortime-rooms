@@ -1,7 +1,9 @@
 const app = document.getElementById('app');
 const LEAF = 'M0 0C-10 -22 -52 -38 -52 -70C-52 -94 -34 -106 -18 -106C-8 -106 -2 -100 0 -92C2 -100 8 -106 18 -106C34 -106 52 -94 52 -70C52 -38 10 -22 0 0Z';
-const TOPICS = { 달리기: ['km', '', 100], 걷기: ['count', '걸음', 100000], 독서: ['hour', '', 50], 공부: ['hour', '', 100], 봉사활동: ['hour', '', 100], '계단 오르기': ['count', '층', 1000], 기타: ['count', '회', 100] };
-const WORDS = ['회', '층', '권', '쪽', '개'];
+/* 주제마다 추천하는 단위. 맨 앞이 기본값이고, 목록에 없으면 직접 적을 수 있습니다 */
+const TOPICS = { 달리기: ['km', '시간', '회'], 걷기: ['걸음', 'km', '시간'], 독서: ['시간', '권', '쪽'], 공부: ['시간', '회', '쪽'], 봉사활동: ['시간', '회', '명'], '계단 오르기': ['층', '회', '시간'], 기타: ['회', '시간', '개'] };
+const WORDS = ['걸음', 'km', '시간', '회', '층', '권', '쪽', '명', '개'], GOALS = { 걸음: 100000, 층: 1000, 쪽: 10000 };
+const FACES = [...'🙂😎🤓🥳😴🤗🐰🐻🐱🐶🐼🦊🐯🐸🐧🐥🦉🐢🌱🌷🌻🍀🌙⭐🔥🏃🚶🚴🏊🧘📚✏🎧🎨☕🍎'];
 const BASE = { km: 1000, hour: 60, count: 1 };
 
 /* 저장소는 막혀 있을 수 있어 항상 감쌉니다 */
@@ -72,8 +74,8 @@ let timer;
 function toast(m) { const t = document.getElementById('toast'); t.textContent = m; t.className = 'on'; clearTimeout(timer); timer = setTimeout(() => { t.className = ''; }, 2600); }
 const api = (path, method, body) => call('/api/rooms' + path, method, body);
 async function call(path, method = 'GET', body) {
-  let res;
-  try { res = await fetch(path, { method, headers: { 'x-device': device, ...(body ? { 'content-type': 'application/json' } : {}) }, body: body && JSON.stringify(body) }); }
+  let res; const raw = body instanceof Blob || body instanceof FormData;
+  try { res = await fetch(path, { method, headers: { 'x-device': device, ...(body && !raw ? { 'content-type': 'application/json' } : {}) }, body: body && (raw ? body : JSON.stringify(body)) }); }
   catch { throw Object.assign(new Error('인터넷 연결을 확인해 주세요'), { status: 0 }); }
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw Object.assign(new Error(data.error || '잠시 문제가 생겼어요'), { status: res.status });
@@ -85,10 +87,40 @@ async function invite(r, text) {
   try { await navigator.clipboard.writeText(url); toast('링크를 복사했어요. 단톡방에 붙여 넣어 주세요'); }
   catch { prompt('이 링크를 복사해 주세요', url); }
 }
+/* ---------- 사진과 얼굴 ---------- */
+// 큰 사진은 휴대폰에서 줄여서 올립니다. 다시 그리는 과정에서 촬영 위치 정보도 사라집니다
+async function shrink(file, max, limit, square) {
+  const url = URL.createObjectURL(file);
+  try {
+    const img = new Image(); img.src = url; try { await img.decode(); } catch { throw new Error('이 사진은 열 수 없어요. 다른 사진을 골라 주세요'); }
+    const w = img.naturalWidth, x = img.naturalHeight, cut = Math.min(w, x);
+    for (let size = max, q = 0.82; size > 100; q > 0.5 ? (q -= 0.12) : (size = Math.round(size * 0.75), q = 0.76)) {
+      const k = Math.min(1, size / (square ? cut : Math.max(w, x))), c = document.createElement('canvas'); c.width = Math.max(1, Math.round((square ? cut : w) * k)); c.height = Math.max(1, Math.round((square ? cut : x) * k));
+      const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height);
+      if (square) g.drawImage(img, (w - cut) / 2, (x - cut) / 2, cut, cut, 0, 0, c.width, c.height); else g.drawImage(img, 0, 0, c.width, c.height);
+      const b = await new Promise((ok) => c.toBlob(ok, 'image/jpeg', q)); if (b && b.type === 'image/jpeg' && b.size < limit) return b;
+    }
+    throw new Error('사진을 줄이지 못했어요. 다른 사진을 골라 주세요');
+  } finally { URL.revokeObjectURL(url); }
+}
+const pickFile = (multiple) => new Promise((ok) => { const i = h('input', { type: 'file', accept: 'image/*', multiple, hidden: true, onchange: () => { ok([...i.files]); i.remove(); }, oncancel: () => { ok([]); i.remove(); } }); document.body.append(i); i.click(); });
+const faceOf = (face, nick, size = 36) => h('span', { class: 'face' + (face?.startsWith('e:') ? ' emo' : ''), 'data-size': size, 'aria-hidden': 'true' }, face?.startsWith('p:') ? h('img', { src: '/p/face/' + face.slice(2), alt: '', loading: 'lazy' }) : face?.startsWith('e:') ? face.slice(2) : [...(nick || '?')][0]);
+function view(src, text) { const d = h('dialog', { class: 'zoom', 'aria-label': '사진 크게 보기', onclose: () => d.remove(), onclick: () => d.close() }, h('img', { src, alt: text || '올린 사진' }), h('button', { class: 'text' }, '닫기')); document.body.append(d); d.showModal(); }
+const thumbs = (r) => (r.photos.length ? h('div', { class: 'thumbs' }, r.photos.map((p, i) => h('button', { type: 'button', 'aria-label': `방 사진 ${i + 1} 크게 보기`, onclick: () => view(`/p/${r.id}/${p}`, r.name + ' 방 사진') }, h('img', { src: `/p/${r.id}/${p}`, alt: '', loading: 'lazy' })))) : null);
+/* 방 설명 칸: 글 100자와 사진 3장 */
+function aboutFields(roomId, text, photos) {
+  const t = h('textarea', { id: 'about', maxlength: 100, rows: 3, placeholder: '어떤 방인지, 어떤 사람과 하고 싶은지 적어 주세요', oninput: () => { n.textContent = `${[...t.value].length}/100`; } }), n = h('span', { class: 'soft tiny' }), slots = h('div', { class: 'thumbs' }); t.value = text; n.textContent = `${[...text].length}/100`;
+  let list = photos.map((id) => ({ id, src: `/p/${roomId}/${id}` }));
+  const draw = () => slots.replaceChildren(...list.map((p, i) => h('div', { class: 'slot' }, h('img', { src: p.src, alt: `고른 사진 ${i + 1}` }), h('button', { type: 'button', 'aria-label': `사진 ${i + 1} 빼기`, onclick: () => { list = list.filter((x) => x !== p); draw(); } }, '×'))), ...(list.length < 3 ? [h('button', { type: 'button', class: 'plus', onclick: more }, '+ 사진', h('small', {}, `${list.length}/3`))] : []));
+  const more = async () => { for (const f of (await pickFile(true)).slice(0, 3 - list.length)) { try { const b = await shrink(f, 1280, 480000); list.push({ blob: b, src: URL.createObjectURL(b) }); draw(); } catch (e) { toast(e.message); } } };
+  draw();
+  return { box: h('div', {}, h('div', { class: 'between' }, h('label', { for: 'about' }, '방 설명 (선택)'), n), t, me.user?.ready ? slots : h('p', { class: 'soft tiny' }, me.login ? '사진은 카카오로 시작하면 3장까지 넣을 수 있어요' : ''), h('p', { class: 'soft tiny' }, '연락처나 만날 장소는 적을 수 없어요')),
+    text: () => t.value, keep: () => list.filter((p) => p.id).map((p) => p.id), async upload(id) { let d = null; for (const p of list.filter((x) => x.blob)) d = await api(`/${id}/photos`, 'POST', p.blob); return d; } };
+}
 const show = (...kids) => { app.className = ''; app.replaceChildren(...kids.filter(Boolean)); };
 const logo = () => h('a', { class: 'logo', href: '/' }, clover(24, ''), 'forTime');
 const top = (...right) => h('header', { class: 'top' }, logo(), ...right.filter(Boolean));
-const meButton = (next = '/') => (!me.login ? null : h('a', { class: 'text link', href: me.user?.ready ? '/me' : '/auth/kakao?next=' + encodeURIComponent(next), 'data-out': me.user?.ready ? null : true }, me.user?.ready ? me.user.nick : '로그인'));
+const meButton = (next = '/') => (!me.login ? null : h('a', { class: 'text link', href: me.user?.ready ? '/me' : '/auth/kakao?next=' + encodeURIComponent(next), 'data-out': me.user?.ready ? null : true }, me.user?.ready ? [faceOf(me.user.face, me.user.nick, 32), h('span', { class: 'who' }, me.user.nick)] : '로그인'));
 const kakao = (next, label = '카카오로 시작하기') => h('a', { class: 'cta kakao', href: '/auth/kakao?next=' + encodeURIComponent(next), 'data-out': true }, label);
 const go = (path, replace) => { history[replace ? 'replaceState' : 'pushState'](null, '', path); route(); };
 document.addEventListener('click', (e) => {
@@ -121,48 +153,49 @@ function create() {
   const [endBox, end] = field('end', '언제까지 할까요?', { type: 'date', required: true, min: today, max: shift(today, 90), value: shift(today, 30) }, '오늘부터 최대 90일까지 정할 수 있어요');
   const [nickBox, nick] = field('nick', '내 닉네임', { maxlength: 10, required: true, value: me.user?.nick || store.get('ft.nick') || '' });
   let only = false, pub = store.get('ft.pub') === '1' && Boolean(me.user?.ready); store.set('ft.pub', '');
-  const modeBox = h('div', {}), whoBox = h('div', {}), part = pubFields(10, ''), gate = h('div', { class: 'note' }, h('p', {}, '같이할래요는 카카오로 시작한 뒤 열 수 있어요.'), h('br'), kakao('/new')); gate.querySelector('a').addEventListener('click', () => store.set('ft.pub', '1'));
+  const modeBox = h('div', {}), whoBox = h('div', {}), part = pubFields(10), about = aboutFields('', '', []), gate = h('div', { class: 'note' }, h('p', {}, '같이할래요는 카카오로 시작한 뒤 열 수 있어요.'), h('br'), kakao('/new')); gate.querySelector('a').addEventListener('click', () => store.set('ft.pub', '1'));
   const who = () => {
-    whoBox.replaceChildren(h('h2', {}, '누구와 함께할까요?'), h('div', { class: 'picks' }, [[false, '주변에 공유하기', '링크를 받은 사람만 들어와요. 인원 제한이 없어요.'], [true, '같이할래요', '함께 할 인원을 모집해요. 누구나 찾아서 들어올 수 있어요.']].map(([v, t, d]) => h('button', { type: 'button', 'aria-pressed': String(pub === v), onclick: () => { pub = v; who(); whoBox.querySelector('[aria-pressed=true]').focus(); } }, h('b', {}, t), h('span', {}, d)))), pub ? h('div', { class: 'under' }, me.user?.ready ? part.box : me.login ? gate : h('p', { class: 'note' }, '지금은 카카오 로그인이 꺼져 있어 열 수 없어요.')) : null);
+    whoBox.replaceChildren(h('h2', {}, '누구와 함께할까요?'), h('div', { class: 'picks' }, [[false, '주변에 공유하기', '링크를 받은 사람만 들어와요.'], [true, '같이할래요', '함께 할 인원을 모집해요. 누구나 찾아서 들어올 수 있어요.']].map(([v, t, d]) => h('button', { type: 'button', 'aria-pressed': String(pub === v), onclick: () => { pub = v; who(); whoBox.querySelector('[aria-pressed=true]').focus(); } }, h('b', {}, t), h('span', {}, d)))), pub ? h('div', { class: 'under' }, me.user?.ready ? part.box : me.login ? gate : h('p', { class: 'note' }, '지금은 카카오 로그인이 꺼져 있어 열 수 없어요.')) : '');
     btn.disabled = pub && !me.user?.ready;
   };
   const err = h('p', { class: 'err', role: 'alert' }), btn = h('button', { class: 'cta', type: 'submit' }, '방 열기');
-  const canHealth = () => (!IPHONE || TRY()) && ((topic === '달리기' && !IPHONE) || topic === '걷기' || (TOPICS[topic][0] === 'count' && word.value === '층'));
+  const canHealth = () => (!IPHONE || TRY()) && ((topic === '달리기' && unitWord() === 'km' && !IPHONE) || (topic === '걷기' && unitWord() === 'km') || ['걸음', '층'].includes(unitWord()));
   const modes = () => {
     if (!canHealth()) only = false;
     modeBox.hidden = !canHealth();
     modeBox.replaceChildren(h('h2', {}, '어떤 기록을 받을까요?'), h('div', { class: 'chips' }, [[false, '직접 입력도 받기'], [true, '건강 앱 기록만']].map(([v, t]) => h('button', { type: 'button', 'aria-pressed': String(only === v), onclick: () => { only = v; modes(); modeBox.querySelector('[aria-pressed=true]').focus(); } }, t))), h('p', { class: 'soft tiny' }, only ? '갤럭시 시험 앱을 쓰는 사람만 보탤 수 있어요. 아이폰 앱은 준비 중이에요.' : '누구나 보탤 수 있어요. 건강 앱에서 온 기록에는 표시가 붙어요.'));
   };
-  // 걷기는 걸음과 km 중에 고릅니다
-  const unitNow = () => (topic === '걷기' && word.value === 'km' ? 'km' : TOPICS[topic][0]);
-  const caps = () => { capBox.hidden = unitNow() !== 'count'; cap.value = word.value === '걸음' ? 30000 : Math.max(1, Math.round(TOPICS[topic][2] / 10)); };
-  word.addEventListener('change', () => { if (topic === '걷기') { amount.value = word.value === 'km' ? 100 : TOPICS[topic][2]; caps(); } modes(); });
+  const own = h('input', { id: 'own', maxlength: 6, placeholder: '예: 바퀴', 'aria-label': '단위 직접 입력', oninput: () => { caps(); modes(); } }), ownBox = h('div', {}, h('label', { for: 'own' }, '단위 직접 입력 (6자)'), own);
+  const unitWord = () => (word.value === '직접' ? own.value.trim().replace(/^킬로미터$/, 'km').replace(/^KM$/i, 'km') : word.value);
+  const unitNow = () => (unitWord() === 'km' ? 'km' : unitWord() === '시간' ? 'hour' : 'count');
+  const caps = () => { capBox.hidden = unitNow() !== 'count'; cap.value = unitWord() === '걸음' ? 30000 : Math.max(1, Math.round((Number(amount.value) || 10) / 10)); ownBox.hidden = word.value !== '직접'; };
+  word.addEventListener('change', () => { amount.value = GOALS[word.value] || 100; caps(); modes(); if (word.value === '직접') own.focus(); });
+  amount.addEventListener('change', () => { if (unitWord() !== '걸음') caps(); });
   const pick = (t) => {
-    topic = t; const [unit, w, n] = TOPICS[t];
+    topic = t; const rec = TOPICS[t];
     chips.replaceChildren(...Object.keys(TOPICS).map((k) => h('button', { type: 'button', 'aria-pressed': String(k === t), onclick: () => { pick(k); chips.querySelector('[aria-pressed=true]').focus(); } }, k)));
-    word.replaceChildren(...(t === '걷기' ? ['걸음', 'km'] : unit === 'count' ? WORDS : [unit === 'km' ? 'km' : '시간']).map((x) => h('option', { value: x }, x)));
-    word.value = w || (unit === 'km' ? 'km' : '시간'); word.disabled = unit !== 'count';
-    amount.value = n; caps(); modes();
+    word.replaceChildren(h('optgroup', { label: '추천' }, rec.map((x) => h('option', { value: x }, x))), h('optgroup', { label: '다른 단위' }, WORDS.filter((x) => !rec.includes(x)).map((x) => h('option', { value: x }, x)), h('option', { value: '직접' }, '직접 입력')));
+    word.value = rec[0]; amount.value = GOALS[rec[0]] || 100; caps(); modes();
   };
   pick(topic);
-  const form = h('form', { class: 'pad', novalidate: true, onsubmit: async (e) => {
+  const form = h('form', { class: 'pad narrow', novalidate: true, onsubmit: async (e) => {
     e.preventDefault(); if (busy) return; err.textContent = '';
-    const unit = unitNow(), body = { topic, unit, word: unit === 'count' ? word.value : '', name: name.value, nick: nick.value, only, pub: pub ? part.value() : undefined, goal: Math.round(Number(amount.value) * BASE[unit]), endDay: end.value, dayMax: unit === 'count' ? Number(cap.value) : undefined };
+    const unit = unitNow(); if (unit === 'count' && !unitWord()) { err.textContent = '단위를 적어 주세요'; return own.focus(); }
+    const body = { topic, unit, word: unit === 'count' ? unitWord() : '', about: about.text(), name: name.value, nick: me.user?.ready ? me.user.nick : nick.value, only, pub: pub ? part.value() : undefined, goal: Math.round(Number(amount.value) * BASE[unit]), endDay: end.value, dayMax: unit === 'count' ? Number(cap.value) : undefined };
     busy = btn.disabled = true;
-    try { const r = await api('', 'POST', body); store.set('ft.nick', nick.value.trim()); store.set('ft.new', r.id); go('/r/' + r.id, true); scrollTo(0, 0); }
+    try { const r = await api('', 'POST', body); if (!me.user?.ready) store.set('ft.nick', nick.value.trim()); try { await about.upload(r.id); } catch (x) { toast('방은 열었지만 사진을 올리지 못했어요. ' + x.message); } store.set('ft.new', r.id); go('/r/' + r.id, true); scrollTo(0, 0); }
     catch (x) { err.textContent = x.message; busy = btn.disabled = false; }
   } },
   whoBox, h('div', {}, h('h2', {}, '무엇을 같이 채울까요?'), chips), nameBox,
-  h('div', {}, h('label', { for: 'goal' }, '얼마나 채울까요?'), h('div', { class: 'with' }, amount, word)), capBox, endBox, modeBox, nickBox, err, btn);
-  who(); show(top(), h('div', { class: 'pad' }, h('h1', {}, '방 만들기'), h('br')), form, h('br'));
+  h('div', {}, h('label', { for: 'goal' }, '얼마나 채울까요?'), h('div', { class: 'with' }, amount, word)), ownBox, capBox, endBox, about.box, modeBox, me.user?.ready ? null : nickBox, err, btn);
+  who(); show(top(), h('div', { class: 'pad narrow' }, h('h1', {}, '방 만들기'), h('br')), form, h('br'));
 }
 
 /* 모집 인원과 소개 */
-function pubFields(cap, intro) {
-  const n = h('input', { type: 'number', inputmode: 'numeric', min: 5, max: 100, value: cap, 'aria-label': '모집 인원' }), t = h('textarea', { id: 'intro', maxlength: 60, rows: 2, placeholder: '출근 전에 조용히 읽고 하루를 시작해요', value: intro });
-  const by = (d) => { n.value = Math.min(100, Math.max(5, (Number(n.value) || 5) + d)); };
-  return { box: h('div', {}, h('label', {}, '나를 포함해 몇 명까지?'), h('div', { class: 'cap' }, h('button', { type: 'button', 'aria-label': '한 명 줄이기', onclick: () => by(-1) }, '−'), h('div', {}, n, '명'), h('button', { type: 'button', 'aria-label': '한 명 늘리기', onclick: () => by(1) }, '+')), h('p', { class: 'soft tiny' }, '5명에서 100명까지 정할 수 있어요'),
-    h('label', { for: 'intro', class: 'gapup' }, '어떤 사람과 하고 싶나요? (선택, 60자)'), t, h('p', { class: 'soft tiny' }, '연락처나 만날 장소는 적을 수 없어요. 모집은 언제든 멈출 수 있어요.')), value: () => ({ cap: Number(n.value), intro: t.value }) };
+function pubFields(cap) {
+  const n = h('input', { type: 'number', inputmode: 'numeric', min: 5, max: 10000, value: cap, 'aria-label': '모집 인원' });
+  const by = (d) => { n.value = Math.min(10000, Math.max(5, (Number(n.value) || 5) + d * (n.value >= 1000 ? 100 : n.value >= 100 ? 10 : 1))); };
+  return { box: h('div', {}, h('label', {}, '나를 포함해 몇 명까지?'), h('div', { class: 'cap' }, h('button', { type: 'button', 'aria-label': '한 명 줄이기', onclick: () => by(-1) }, '−'), h('div', {}, n, '명'), h('button', { type: 'button', 'aria-label': '한 명 늘리기', onclick: () => by(1) }, '+')), h('div', { class: 'chips center' }, [10, 50, 100, 1000, 10000].map((v) => h('button', { type: 'button', onclick: () => { n.value = v; } }, v.toLocaleString('ko-KR') + '명'))), h('p', { class: 'soft tiny mid gapup' }, '5명에서 10,000명까지 정할 수 있어요. 모집은 언제든 멈출 수 있어요.')), value: () => ({ cap: Number(n.value) }) };
 }
 
 /* ---------- 같이할래요 ---------- */
@@ -174,9 +207,9 @@ function find() {
     const t = ++turn; let d; try { d = await call('/api/find?' + new URLSearchParams(seen)); } catch (e) { if (t === turn) list.replaceChildren(h('p', { class: 'soft mid' }, h('br'), e.message)); return; }
     if (t !== turn) return;
     const any = seen.q.trim() || seen.topic || seen.left;
-    list.replaceChildren(...(d.rooms.length ? [h('p', { class: 'soft small' }, `모집 중인 방 ${d.count}개`), h('ul', { class: 'found' }, d.rooms.map((r) => {
+    list.replaceChildren(...(d.rooms.length ? [h('p', { class: 'soft small' }, `모집 중인 방 ${d.count}개`), h('ul', { class: 'found grid' }, d.rooms.map((r) => {
       const days = Math.round((Date.parse(r.endDay) - Date.parse(d.today)) / 86400000);
-      return h('li', {}, h('a', { href: '/r/' + r.id }, clover(52, '', r.pct / 100), h('div', {}, h('b', {}, r.name), r.intro ? h('p', { class: 'small' }, r.intro) : null, h('p', { class: 'soft tiny' }, `${r.topic}, ${r.pct}% 채움, ${days ? days + '일 뒤 마감' : '오늘 마감'}`)), h('span', { class: 'tag' }, `${r.cap - r.people}자리`)));
+      return h('li', {}, h('a', { href: '/r/' + r.id }, clover(52, '', r.pct / 100), h('div', {}, h('b', {}, r.name), r.intro ? h('p', { class: 'small' }, r.intro) : null, h('p', { class: 'soft tiny' }, `${r.topic}, ${r.pct}% 채움, ${days ? days + '일 뒤 마감' : '오늘 마감'}`)), h('span', { class: 'tag' }, `${(r.cap - r.people).toLocaleString('ko-KR')}자리`)));
     }))] : [h('div', { class: 'mid none' }, h('p', {}, any ? '맞는 방이 아직 없어요' : '아직 모집 중인 방이 없어요'), h('p', { class: 'soft small' }, '직접 열고 사람을 모아 볼까요?'))]));
   };
   const pick = () => { chips.replaceChildren(...['', ...Object.keys(TOPICS)].map((t) => h('button', { type: 'button', 'aria-pressed': String(seen.topic === t), onclick: () => { seen.topic = t; pick(); chips.querySelector('[aria-pressed=true]').focus(); load(); } }, t || '전체'))); };
@@ -190,21 +223,21 @@ function find() {
 /* 참여하기 전에 보이는 방 소개 */
 function preview(r) {
   const left = Math.max(0, r.pub.cap - r.pub.people), s1 = (v) => say(v, r), can = r.phase === 'open' && left > 0;
-  const join = async (e) => { e.target.disabled = true; try { current = await api(`/${r.id}/join`, 'POST'); keep(current.room); await whoami(); paint(); toast('함께하게 됐어요. 첫 기록을 보태 보세요'); } catch (x) { toast(x.message); room(r.id); } };
+  const join = async (e) => { e.target.disabled = true; try { current = await api(`/${r.id}/join`, 'POST'); keep(current.room); await whoami(); paint(); connect(r.id); toast('함께하게 됐어요. 첫 기록을 보태 보세요'); } catch (x) { toast(x.message); room(r.id); } };
   const report = () => { if (!me.user?.ready) return toast('카카오로 시작하면 신고할 수 있어요');
     const d = h('dialog', { 'aria-labelledby': 'pt', onclose: () => d.remove() }, h('h2', { id: 'pt' }, '이 방을 신고할까요?'), h('p', { class: 'soft' }, '연락처나 만날 장소를 적었거나 불쾌한 내용이 있는 방을 알려 주세요. 신고가 쌓이면 목록에서 숨겨요.'), h('br'), h('button', { class: 'cta', onclick: async () => { d.close(); try { await api(`/${r.id}/report`, 'POST'); toast('신고했어요. 알려 주셔서 고마워요'); } catch (x) { toast(x.message); } } }, '신고하기'), h('p', { class: 'mid' }, h('button', { class: 'text', onclick: () => d.close() }, '닫기'))); document.body.append(d); d.showModal(); };
   const row = (k, v) => h('div', {}, h('dt', {}, k), h('dd', {}, v));
   show(top(h('span', { class: 'gap' }), me.user?.ready ? null : meButton('/r/' + r.id), h('button', { class: 'text', onclick: () => invite(r, r.name + ', 같이할래요') }, '공유')),
-    h('div', { class: 'pad mid' }, h('p', { class: 'soft small' }, '같이할래요'), h('h1', {}, r.name), r.pub.intro ? h('p', {}, r.pub.intro) : null),
+    h('div', { class: 'pad mid' }, h('p', { class: 'soft small' }, '같이할래요'), h('h1', {}, r.name), r.about ? h('p', { class: 'about' }, r.about) : null, thumbs(r)),
     h('div', { class: 'pad' }, h('br'), clover(180, `네잎클로버가 ${Math.floor(share(r) * 100)}퍼센트 채워진 모습`, share(r))), h('div', { class: 'pad mid' }, total(r)),
-    h('dl', { class: 'pad facts' }, row('남은 자리', left ? `${left}자리 (${r.pub.cap}명 중 ${r.pub.people}명 참여)` : '없음'), row('마감', nice(r.endDay)), row('방장', r.host), row('기록', r.only ? '건강 앱 기록만 받아요' : '직접 적어서 보태요'), row('하루 최대', s1(r.dayMax))),
+    h('dl', { class: 'pad facts narrow' }, row('남은 자리', left ? `${left.toLocaleString('ko-KR')}자리 (${r.pub.cap.toLocaleString('ko-KR')}명 중 ${r.pub.people.toLocaleString('ko-KR')}명 참여)` : '없음'), row('마감', nice(r.endDay)), row('방장', r.host), row('기록', r.only ? '건강 앱 기록만 받아요' : '직접 적어서 보태요'), row('하루 최대', s1(r.dayMax))),
     h('div', { class: 'foot' }, !can ? h('a', { class: 'cta', href: '/find' }, '다른 방 찾기') : me.user?.ready ? h('button', { class: 'cta', onclick: join }, '함께하기') : me.login ? kakao('/r/' + r.id, '카카오로 시작하고 함께하기') : h('p', { class: 'note' }, '지금은 카카오 로그인이 꺼져 있어 참여할 수 없어요.'),
       h('p', { class: 'soft tiny' }, can ? '기록과 한마디는 함께하면 볼 수 있어요' : r.phase === 'open' ? '자리가 다 찼어요' : '모집이 끝난 방이에요'), h('p', {}, h('button', { class: 'text soft tiny', onclick: report }, '이 방 신고하기'))));
 }
 /* 방장의 모집 관리 */
 async function manage(r) {
   if (!me.user?.ready) { location.href = '/auth/kakao?next=' + encodeURIComponent('/r/' + r.id); return; }
-  const on = Boolean(r.pub?.on), f = pubFields(r.pub?.cap || Math.max(10, r.pub?.people || 0), r.pub?.intro || ''), err = h('p', { class: 'err', role: 'alert' }), crew = h('div', {});
+  const on = Boolean(r.pub?.on), f = pubFields(r.pub?.cap || Math.max(10, r.people)), err = h('p', { class: 'err', role: 'alert' }), crew = h('div', {});
   const send = async (body, msg) => { err.textContent = ''; try { take(await api(`/${r.id}/recruit`, 'POST', body)); await whoami(); d.close(); toast(msg); } catch (x) { err.textContent = x.message; } };
   const save = () => send(f.value(), on ? '바꿨어요' : r.people > 1 || (r.pub && !r.pub.live) ? '모집을 시작해요' : '같이할래요에 올렸어요');
   const d = h('dialog', { 'aria-labelledby': 'mt', onclose: () => d.remove() }, h('div', { class: 'step' }, h('h2', { id: 'mt' }, on ? '모집 관리' : '같이할래요에 올리기'), h('button', { class: 'text plain', onclick: () => d.close() }, '닫기')),
@@ -212,20 +245,55 @@ async function manage(r) {
     h('button', { class: 'cta', onclick: save }, on ? '저장' : r.pub ? '다시 모집하기' : '올리기'), on ? h('p', { class: 'mid' }, h('button', { class: 'text', onclick: () => send({ on: false }, '모집을 멈췄어요') }, r.pub.live ? '모집 멈추기' : '공개 취소하기')) : null, crew);
   document.body.append(d); d.showModal();
   if (r.pub) try {
-    const { people } = await api(`/${r.id}/crew`);
-    crew.append(h('br'), h('h2', {}, `함께하는 사람 ${people.length}명`), h('p', { class: 'soft tiny' }, '7일 동안 기록이 없는 사람은 내보내 자리를 비울 수 있어요'), h('ul', { class: 'rows' }, people.map((p) => h('li', {}, h('div', {}, h('b', {}, p.nick), h('div', { class: 'soft tiny' }, p.host ? '방장' : p.last ? `마지막 기록 ${nice(p.last)}` : '아직 기록이 없어요')), p.can ? h('div', { class: 'acts' }, h('button', { onclick: async (e) => { const b = e.target; if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = '정말 내보내기'; return; } try { take(await api(`/${r.id}/kick`, 'POST', { member: p.id })); b.closest('li').remove(); toast('내보냈어요. 보탠 합계는 남아요'); } catch (x) { err.textContent = x.message; } } }, '내보내기')) : null))));
+    const ul = h('ul', { class: 'rows' }), head = h('h2', {}); let wait;
+    const q = h('input', { type: 'search', maxlength: 10, placeholder: '닉네임으로 찾기', 'aria-label': '사람 찾기', oninput: () => { clearTimeout(wait); wait = setTimeout(() => load().catch((x) => { err.textContent = x.message; }), 300); } });
+    const load = async () => { const { people, total: all } = await api(`/${r.id}/crew?q=` + encodeURIComponent(q.value.trim())); head.textContent = `함께하는 사람 ${all.toLocaleString('ko-KR')}명`; q.hidden = all <= 20; ul.replaceChildren(...people.map((p) => h('li', {}, faceOf(p.face, p.nick), h('div', { class: 'body' }, h('b', {}, p.nick), h('div', { class: 'soft tiny' }, p.host ? '방장' : p.last ? `마지막 기록 ${nice(p.last)}` : '아직 기록이 없어요')), p.can ? h('div', { class: 'acts' }, h('button', { onclick: async (e) => { const b = e.target; if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = '정말 내보내기'; return; } try { take(await api(`/${r.id}/kick`, 'POST', { member: p.id })); b.closest('li').remove(); toast('내보냈어요. 보탠 합계는 남아요'); } catch (x) { err.textContent = x.message; } } }, '내보내기')) : null))); };
+    crew.append(h('br'), head, h('p', { class: 'soft tiny' }, '오래 쉰 사람부터 100명까지 보여요. 7일 동안 기록이 없으면 내보내 자리를 비울 수 있어요'), q, ul); await load();
   } catch { /* 목록 없이도 관리할 수 있습니다 */ }
+}
+/* ---------- 방 설명 고치기 ---------- */
+function describe(r) {
+  const f = aboutFields(r.id, r.about, r.photos), err = h('p', { class: 'err', role: 'alert' }), btn = h('button', { class: 'cta', onclick: async () => { btn.disabled = true; err.textContent = ''; try { let d2 = await api(`/${r.id}/about`, 'POST', { about: f.text(), photos: f.keep() }); d2 = (await f.upload(r.id)) || d2; take(d2); d.close(); toast('저장했어요'); } catch (x) { err.textContent = x.message; btn.disabled = false; } } }, '저장');
+  const d = h('dialog', { 'aria-labelledby': 'dt', onclose: () => d.remove() }, h('div', { class: 'step' }, h('h2', { id: 'dt' }, '방 설명'), h('button', { class: 'text plain', onclick: () => d.close() }, '닫기')), f.box, err, h('br'), btn); document.body.append(d); d.showModal();
+}
+/* ---------- 게시판 ---------- */
+let side = 'log';
+const board = {
+  el: h('div', { class: 'board' }), id: '', count: -1, rows: [], more: false, turn: 0,
+  open(r) { if (this.id !== r.id) { this.id = r.id; this.count = -1; this.rows = []; this.el.replaceChildren(h('p', { class: 'soft mid' }, h('br'), '글을 불러오고 있어요')); } if (this.count !== r.posts) { this.count = r.posts; this.load(); } },
+  async load(before) {
+    const id = this.id, t = ++this.turn; let d; try { d = await api(`/${id}/posts` + (before ? '?before=' + before : '')); } catch (e) { if (t === this.turn && !this.rows.length) this.el.replaceChildren(h('p', { class: 'soft mid' }, h('br'), e.message)); return; }
+    if (t !== this.turn || id !== this.id) return; this.rows = before ? [...this.rows, ...d.posts] : d.posts; this.more = d.more; this.draw(d.now);
+  },
+  draw(now) {
+    const id = this.id, when = (at) => { const m = Math.floor((now - at) / 60000); return m < 1 ? '방금' : m < 60 ? m + '분 전' : m < 1440 ? Math.floor(m / 60) + '시간 전' : nice(kst(at)); };
+    const open = current?.room.phase !== 'closed', add = !open ? null : me.user?.ready ? h('button', { class: 'cta line', 'data-key': 'write', onclick: () => write(id) }, '글쓰기') : me.login ? h('p', { class: 'note mid' }, h('a', { href: '/auth/kakao?next=' + encodeURIComponent('/r/' + id), 'data-out': true }, '카카오로 시작'), '하면 글을 쓸 수 있어요') : null;
+    this.el.replaceChildren(add || '', this.rows.length ? h('ul', { class: 'posts' }, this.rows.map((p) => h('li', {}, faceOf(p.face, p.nick), h('div', { class: 'body' }, h('div', {}, h('b', {}, p.nick), ' ', h('span', { class: 'soft tiny' }, when(p.at))), p.text ? h('p', {}, p.text) : null, p.photo ? h('button', { class: 'shot', 'aria-label': `${p.nick}님이 올린 사진 크게 보기`, onclick: () => view(`/p/${id}/${p.photo}`, `${p.nick}님이 올린 사진`) }, h('img', { src: `/p/${id}/${p.photo}`, alt: '', loading: 'lazy' })) : null),
+      h('div', { class: 'acts' }, p.can ? h('button', { class: 'del', 'aria-label': `${p.nick}님 글 지우기`, onclick: () => ask('이 글을 지울까요?', '되돌릴 수 없어요.', '지우기', async () => { take(await api(`/${id}/posts/${p.id}`, 'DELETE')); }) }, '지우기') : me.user?.ready ? h('button', { class: 'del', 'aria-label': `${p.nick}님 글 신고하기`, onclick: () => ask('이 글을 신고할까요?', '신고가 쌓이면 보이지 않게 해요.', '신고하기', async () => { await api(`/${id}/posts/${p.id}/report`, 'POST'); toast('신고했어요. 알려 주셔서 고마워요'); }) }, '신고') : null)))) : h('p', { class: 'soft mid' }, h('br'), '아직 글이 없어요. 첫 인사를 남겨 보세요.'), this.more ? h('button', { class: 'cta line', onclick: () => this.load(this.rows.at(-1).id) }, '이전 글 더 보기') : '');
+  },
+};
+function ask(title, text, yes, run) {
+  const err = h('p', { class: 'err', role: 'alert' }), d = h('dialog', { 'aria-labelledby': 'qt', onclose: () => d.remove() }, h('h2', { id: 'qt' }, title), h('p', { class: 'soft' }, text), err, h('br'), h('button', { class: 'cta', onclick: async (e) => { const b = e.currentTarget; b.disabled = true; try { await run(); d.close(); } catch (x) { err.textContent = x.message; b.disabled = false; } } }, yes), h('p', { class: 'mid' }, h('button', { class: 'text', onclick: () => d.close() }, '닫기'))); document.body.append(d); d.showModal();
+}
+function write(id) {
+  let photo = null; const t = h('input', { id: 'ptext', maxlength: 30, placeholder: '30자까지 적을 수 있어요', autocomplete: 'off', oninput: () => { n.textContent = `${[...t.value].length}/30`; } }), n = h('span', { class: 'soft tiny' }, '0/30'), err = h('p', { class: 'err', role: 'alert' }), slot = h('div', { class: 'thumbs' });
+  const draw = () => slot.replaceChildren(photo ? h('div', { class: 'slot' }, h('img', { src: photo.src, alt: '고른 사진' }), h('button', { type: 'button', 'aria-label': '사진 빼기', onclick: () => { photo = null; draw(); } }, '×')) : h('button', { type: 'button', class: 'plus', onclick: async () => { const [f] = await pickFile(false); if (!f) return; try { const b = await shrink(f, 1280, 480000); photo = { b, src: URL.createObjectURL(b) }; draw(); } catch (e) { err.textContent = e.message; } } }, '+ 사진', h('small', {}, '1장'))); draw();
+  const btn = h('button', { class: 'cta', type: 'submit' }, '올리기'), d = h('dialog', { 'aria-labelledby': 'wt', onclose: () => d.remove() }, h('form', { novalidate: true, onsubmit: async (e) => {
+    e.preventDefault(); if (btn.disabled) return; err.textContent = ''; if (!t.value.trim() && !photo) { err.textContent = '글을 적거나 사진을 골라 주세요'; return t.focus(); }
+    btn.disabled = true; const f = new FormData(); f.set('text', t.value); if (photo) f.set('photo', photo.b, 'photo.jpg');
+    try { const r = await api(`/${id}/posts`, 'POST', f); d.close(); take(r); toast('올렸어요'); } catch (x) { err.textContent = x.message; btn.disabled = false; }
+  } }, h('div', { class: 'step' }, h('h2', { id: 'wt' }, '글쓰기'), h('button', { type: 'button', class: 'text plain', onclick: () => d.close() }, '닫기')), h('div', {}, h('div', { class: 'between' }, h('label', { for: 'ptext' }, '하고 싶은 말'), n), t), slot, err, btn)); document.body.append(d); d.showModal(); t.focus();
 }
 function pubCard(r, my) {
   const host = my && my.id === r.hostId, p = r.pub, btn = (t) => h('button', { class: 'text', 'data-key': 'pub', onclick: () => manage(r) }, t);
   if (!p) return host && r.phase === 'open' && me.login ? h('section', { class: 'pad mid' }, btn('같이할래요에 올려 사람 모으기')) : null;
   if (r.phase !== 'open') return null;
   const at = new Date(p.from + 9 * 3600000), left = Math.max(0, p.cap - p.people);
-  const text = !p.live ? [`${nice(kst(p.from))} ${at.getUTCHours()}시 ${at.getUTCMinutes()}분부터 공개돼요`, host ? '참여한 사람에게 하루 먼저 알리고 있어요' : '그때부터 누구나 찾아서 들어올 수 있어요. 원하지 않으면 먼저 나갈 수 있어요.'] : [p.hidden ? '목록에서 숨겨진 방' : p.on ? (left ? `같이할래요 모집 중, ${left}자리 남음` : '자리가 다 찼어요') : '모집을 멈춘 방', `${p.cap}명 중 ${p.people}명이 함께해요`];
+  const text = !p.live ? [`${nice(kst(p.from))} ${at.getUTCHours()}시 ${at.getUTCMinutes()}분부터 공개돼요`, host ? '참여한 사람에게 하루 먼저 알리고 있어요' : '그때부터 누구나 찾아서 들어올 수 있어요. 원하지 않으면 먼저 나갈 수 있어요.'] : [p.hidden ? '목록에서 숨겨진 방' : p.on ? (left ? `같이할래요 모집 중, ${left.toLocaleString('ko-KR')}자리 남음` : '자리가 다 찼어요') : '모집을 멈춘 방', `${p.cap.toLocaleString('ko-KR')}명 중 ${p.people.toLocaleString('ko-KR')}명이 함께해요`];
   return h('section', { class: 'pad' }, h('div', { class: 'note health' }, h('div', {}, h('b', {}, text[0]), h('p', { class: 'tiny' }, text[1])), host ? btn('관리') : null));
 }
 function exit(r) {
-  const d = h('dialog', { 'aria-labelledby': 'xt', onclose: () => d.remove() }, h('h2', { id: 'xt' }, '이 방에서 나갈까요?'), h('p', { class: 'soft' }, '보탠 합계는 남고, 내 이름과 한마디는 지워져요. 되돌릴 수 없어요.'), h('br'), h('button', { class: 'cta', onclick: async () => { try { await api(`/${r.id}/exit`, 'POST'); store.set('ft.rooms', JSON.stringify(myRooms().filter((x) => x.id !== r.id))); await whoami(); d.close(); go('/'); toast('방에서 나왔어요'); } catch (x) { toast(x.message); } } }, '나가기'), h('p', { class: 'mid' }, h('button', { class: 'text', onclick: () => d.close() }, '계속 함께하기')));
+  const d = h('dialog', { 'aria-labelledby': 'xt', onclose: () => d.remove() }, h('h2', { id: 'xt' }, '이 방에서 나갈까요?'), h('p', { class: 'soft' }, '보탠 합계는 남고, 내 이름과 한마디, 게시판에 쓴 글은 지워져요. 되돌릴 수 없어요.'), h('br'), h('button', { class: 'cta', onclick: async () => { try { await api(`/${r.id}/exit`, 'POST'); store.set('ft.rooms', JSON.stringify(myRooms().filter((x) => x.id !== r.id))); await whoami(); d.close(); go('/'); toast('방에서 나왔어요'); } catch (x) { toast(x.message); } } }, '나가기'), h('p', { class: 'mid' }, h('button', { class: 'text', onclick: () => d.close() }, '계속 함께하기')));
   document.body.append(d); d.showModal();
 }
 
@@ -233,7 +301,7 @@ function exit(r) {
 let live = null, current = null;
 function leave() { if (!live) return; const l = live; live = null; clearTimeout(l.retry); clearInterval(l.poll); clearTimeout(l.soon); l.ws?.close(); }
 async function room(id) {
-  leave(); current = null;
+  leave(); current = null; side = 'log';
   show(top(), h('p', { class: 'pad soft', role: 'status' }, '방을 불러오고 있어요'));
   let data;
   try { data = await api('/' + id); } catch (e) {
@@ -249,12 +317,12 @@ async function room(id) {
   connect(id);
 }
 function connect(id) {
-  const me = live = { ws: null, retry: 0, poll: 0, tries: 0 };
+  leave(); const me = live = { ws: null, retry: 0, poll: 0, tries: 0, key: current?.live || '' };
   const start = () => {
     if (live !== me) return;
-    const ws = me.ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/api/rooms/${id}/live`);
+    const ws = me.ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/api/rooms/${id}/live${me.key ? '?k=' + me.key : ''}`);
     ws.onopen = () => { me.tries = 0; };
-    ws.onmessage = (e) => { if (live !== me) return; let r; try { r = JSON.parse(e.data); } catch { return; } if (r.locked && current?.me) { clearTimeout(me.soon); me.soon = setTimeout(async () => { try { const d = await api('/' + id); if (live === me) take(d); } catch { /* 다음 소식 때 다시 */ } }, Math.random() * 400); return; } take({ room: r }); };
+    ws.onmessage = (e) => { if (live !== me) return; let r; try { r = JSON.parse(e.data); } catch { return; } if (r.locked && current?.me) { clearTimeout(me.soon); me.soon = setTimeout(async () => { try { const d = await api('/' + id); if (live !== me) return; const renew = d.live && d.live !== me.key; take(d); if (renew) connect(id); } catch { /* 다음 소식 때 다시 */ } }, Math.random() * (r.people > 200 ? 8000 : 400)); return; } take({ room: r }); };
     ws.onclose = () => { if (live === me && !document.hidden) me.retry = setTimeout(start, Math.min(30000, 1000 * 2 ** me.tries++) + Math.random() * 1000); };
   };
   start();
@@ -263,9 +331,11 @@ function connect(id) {
 document.addEventListener('visibilitychange', () => live?.wake?.());
 /* 늦게 도착한 옛 소식이 새 숫자를 덮지 않게 합니다 */
 function take(data) {
-  if (!current || data.room.id !== current.room.id || data.room.now < current.room.now) return;
+  if (!current || data.room.id !== current.room.id) return;
+  // 옛 소식이면 방 숫자는 지금 것을 두고, 내 상태만 받아들입니다
+  if (data.room.now < current.room.now) { if (!('me' in data) || data.room.locked !== current.room.locked) return; data = { ...data, room: current.room }; }
   const before = JSON.stringify({ ...current.room, now: 0 });
-  current = { room: data.room, me: 'me' in data ? data.me : current.me };
+  current = { room: data.room, me: 'me' in data ? data.me : current.me, live: data.live || current.live };
   if (!document.querySelector('[data-after]') && ('me' in data || before !== JSON.stringify({ ...data.room, now: 0 }))) paint();
 }
 function opened(r) {
@@ -286,20 +356,23 @@ function paint() {
   const rows = r.records.map((x) => {
     const own = my && x.member === my.id, auto = x.src !== 'hand', can = auto ? my && my.id === r.hostId && !own : (own && r.now - x.at < 86400000) || (my && my.id === r.hostId);
     const when = x.day === kst(r.now) ? '' : x.day === shift(kst(r.now), -1) ? '어제' : nice(x.day);
-    return h('li', {}, h('div', {}, h('div', {}, h('b', {}, x.nick), ' ' + s1(x.amount) + ' ', auto ? h('span', { class: 'tag' }, x.src === 'short' ? '단축어' : '건강 앱') : null, when ? h('span', { class: 'soft tiny' }, when) : null), x.note ? h('div', { class: 'soft tiny' }, x.note) : null),
+    return h('li', {}, faceOf(x.face, x.nick), h('div', { class: 'body' }, h('div', {}, h('b', {}, x.nick), ' ' + s1(x.amount) + ' ', auto ? h('span', { class: 'tag' }, x.src === 'short' ? '단축어' : '건강 앱') : null, when ? h('span', { class: 'soft tiny' }, when) : null), x.note ? h('div', { class: 'soft tiny' }, x.note) : null),
       h('div', { class: 'acts' }, can ? h('button', { class: 'del', 'data-key': 'd' + x.id, 'aria-label': `${x.nick}님의 ${s1(x.amount)} 기록 지우기`, onclick: () => remove(x) }, '지우기') : null,
         h('button', { 'data-key': 'c' + x.id, 'aria-label': `${x.nick}님 응원하기, 지금 ${x.cheers}번`, onclick: () => act(`/${r.id}/records/${x.id}/cheer`, 'POST') }, '응원' + (x.cheers ? ' ' + x.cheers : ''))));
   });
-  show(top(h('span', { class: 'gap' }), me.user?.ready ? null : meButton('/r/' + r.id), h('button', { class: 'text', 'data-key': 'share', onclick: () => invite(r, open ? `지금 ${s1(r.total)}, 같이 채워요` : '함께 채웠어요') }, '공유')),
-    h('div', { class: 'pad mid' }, h('h1', {}, r.name), h('p', { class: 'soft small' }, `${r.host}님이 연 방, ${r.people ? r.people + '명 참여, ' : ''}${nice(r.endDay)}까지`)),
+  const host = my && my.id === r.hostId, tab = (k, t) => h('button', { type: 'button', role: 'tab', 'data-key': 'tab' + k, 'aria-selected': String(side === k), onclick: () => { side = k; paint(); } }, t);
+  if (side === 'board') board.open(r);
+  show(top(h('span', { class: 'gap' }), h('button', { class: 'text', 'data-key': 'share', onclick: () => invite(r, open ? `지금 ${s1(r.total)}, 같이 채워요` : '함께 채웠어요') }, '공유'), meButton('/r/' + r.id)),
+    h('div', { class: 'cols' }, h('div', { class: 'left' },
+    h('div', { class: 'pad mid' }, h('h1', {}, r.name), h('p', { class: 'soft small' }, `${r.host}님이 연 방, ${r.people ? r.people.toLocaleString('ko-KR') + '명 참여, ' : ''}${nice(r.endDay)}까지`), r.about ? h('p', { class: 'about' }, r.about) : null, thumbs(r), host && me.user?.ready ? h('button', { class: 'text soft tiny', 'data-key': 'about', onclick: () => describe(r) }, r.about || r.photos.length ? '방 설명 고치기' : '방 설명 적기') : null),
     h('div', { class: 'pad' }, h('br'), clover(236, `네잎클로버가 ${pct}퍼센트 채워진 모습`, share(r))),
     h('div', { class: 'pad mid' }, total(r),
       done ? h('p', {}, h('strong', {}, '목표를 달성했어요! '), r.total > r.goal ? `${s1(r.total - r.goal)} 더 채웠어요` : '')
         : !open ? h('p', {}, `마감까지 ${obj(s1(r.total))} 함께 채웠어요`)
         : r.total ? h('p', {}, r.today ? [h('strong', {}, '오늘 ' + s1(r.today)), ' 모였고, '] : '', `${s1(r.goal - r.total)} 남았어요`) : h('p', {}, '첫 기록을 기다리고 있어요'),
       my?.mine ? h('p', { class: 'soft small' }, `나는 지금까지 ${s1(my.mine)} 보탰어요`) : null),
-    pubCard(r, my), healthCard(r, my),
-    h('section', { class: 'pad' }, h('div', { class: 'head' }, h('h2', {}, '최근 기록')), rows.length ? h('ul', { class: 'rows' }, rows) : h('p', { class: 'soft mid' }, h('br'), '아직 기록이 없어요. 처음으로 보태 보세요.')),
+    pubCard(r, my), healthCard(r, my)),
+    h('section', { class: 'pad right' }, h('div', { class: 'tabs', role: 'tablist' }, tab('log', '최근 기록'), tab('board', '게시판' + (r.posts ? ' ' + r.posts.toLocaleString('ko-KR') : ''))), side === 'board' ? board.el : rows.length ? h('ul', { class: 'rows' }, rows) : h('p', { class: 'soft mid' }, h('br'), '아직 기록이 없어요. 처음으로 보태 보세요.'))),
     h('div', { class: 'foot' }, r.phase === 'ended' ? h('a', { class: 'cta', href: '/new' }, '새 방 만들기') : my?.linked ? h('button', { class: 'cta', 'data-key': 'add', onclick: () => sync(true) }, HEALTH ? '지금 건강 앱 확인하기' : '새로고침') : r.only ? h('p', { class: 'note' }, HEALTH ? '위에서 건강 앱 연결을 켜면 자동으로 보태져요' : TRY() && SHORT.includes(r.metric) ? '위에서 켜기를 누르면 아이폰 건강 기록이 자동으로 보태져요' : IPHONE ? ['이 방은 건강 앱 기록만 받아요. 아이폰 앱은 준비 중이라 아직 보탤 수 없어요. ', h('a', { href: '/new' }, '새 방 만들기')] : '이 방은 건강 앱 기록만 받아요. 갤럭시 시험 앱에서 연결할 수 있어요.') : h('button', { class: 'cta', 'data-key': 'add', onclick: add }, done ? '더 보태기' : '나도 보태기'),
       h('p', { class: 'soft tiny' }, open ? (my?.linked ? '움직인 만큼 자동으로 더해지고 있어요' : r.only ? (me.user?.ready || (IPHONE && !(TRY() && SHORT.includes(r.metric))) ? '' : '카카오로 시작한 뒤 연결할 수 있어요') : me.user?.ready ? '보탠 기록은 내 계정에 남아요' : '가입하지 않아도 바로 할 수 있어요') : `방은 ${nice(r.closeDay)}에 닫히고 결과만 남아요`)));
   if (my && my.id !== r.hostId) app.querySelector('.foot').before(h('p', { class: 'mid' }, h('button', { class: 'text soft tiny', 'data-key': 'exit', onclick: () => exit(r) }, '이 방에서 나가기')));
@@ -377,7 +450,7 @@ async function unlink(r) { try { take(await api(`/${r.id}/link`, 'POST', { on: f
 let syncing = false;
 async function sync(tell) {
   if (!HEALTH) { if (tell && current) room(current.room.id); return; }
-  if (syncing || !me.user?.ready) return; syncing = true;
+  if (!me.user?.ready) return; if (syncing) { if (tell) toast('건강 앱 기록을 확인하고 있어요'); return; } syncing = true;
   try {
     for (const [metric, id] of Object.entries(me.user.links)) {
       const st = await HEALTH('status', { metric }); if (st.state !== 'ok' || !st.granted) { if (tell && current?.room.id === id) toast('건강 앱 읽기 허용이 꺼져 있어요'); continue; }
@@ -405,7 +478,7 @@ function add() {
   const bump = (v) => { n.value = Math.max(0, Math.min(big, Number(((Number(n.value) || 0) + v).toFixed(2)))); sure = false; fit(); };
   const hint = h('p', { class: 'soft small mid', 'aria-live': 'polite' }), err = h('p', { class: 'err', role: 'alert' }), btn = h('button', { class: 'cta', type: 'submit' }, '보태기');
   const unit = time ? '분' : r.unit === 'km' ? 'km' : r.word;
-  const [nickBox, nick] = field('rnick', '닉네임', { maxlength: 10, required: true, value: me.user?.nick || store.get('ft.nick') || '' });
+  const [nickBox, nick] = field('rnick', '닉네임', { maxlength: 10, required: true, value: me.user?.ready ? me.user.nick : store.get('ft.nick') || '' });
   const [noteBox, note] = field('note', '한마디 (선택, 30자)', { maxlength: 30 });
   const today = kst(Date.now()), first = [shift(today, -6), r.startDay].sort()[1];
   const [dayBox, day] = field('day', '언제 했나요?', { type: 'date', min: first, max: today, value: today });
@@ -418,13 +491,13 @@ function add() {
     busy = btn.disabled = true; const before = current.room.total;
     try {
       const data = await api(`/${r.id}/records`, 'POST', { id, amount, nick: nick.value, note: note.value, day: day.value });
-      store.set('ft.nick', nick.value.trim()); d.close(); current = data; after(data, amount, Math.max(0, data.room.total - amount), before);
+      if (!me.user?.ready) store.set('ft.nick', nick.value.trim()); d.close(); current = { ...data, live: current.live }; after(data, amount, Math.max(0, data.room.total - amount), before);
     } catch (x) { err.textContent = x.message; busy = btn.disabled = false; if (x.status === 401 && me.login) btn.replaceWith(kakao('/r/' + r.id)); }
   } },
   h('div', { class: 'step' }, h('h2', { id: 'at' }, '얼마나 보탤까요?'), h('button', { type: 'button', class: 'text', style: null, onclick: () => d.close() }, '닫기')),
   h('div', {}, h('div', { class: 'step' }, h('button', { type: 'button', 'aria-label': `${steps[0]}${unit} 줄이기`, onclick: () => bump(-steps[0]) }, '−'), h('div', {}, n, h('span', {}, unit)), h('button', { type: 'button', 'aria-label': `${steps[0]}${unit} 늘리기`, onclick: () => bump(steps[0]) }, '+')), hint,
     h('div', { class: 'chips even' }, steps.map((v) => h('button', { type: 'button', onclick: () => bump(v) }, time && v === 60 ? '+1시간' : `+${v}${unit}`)))),
-  nickBox, noteBox, dayBox, err, btn));
+  me.user?.ready ? null : nickBox, noteBox, dayBox, err, btn));
   d.querySelector('.step .text').style.cssText = 'width:auto;height:44px;background:none;font-size:15px;color:var(--soft);font-weight:500';
   document.body.append(d); fit(); d.showModal(); btn.focus({ preventScroll: true }); d.scrollTop = 0;
 }
@@ -437,7 +510,7 @@ function after({ room: r, me: my }, amount, before) {
   const card = `${r.name}, 지금 ${say(r.total, r)}! 같이 채워요`;
   if (hit) {
     show(h('div', { class: 'pad mid', 'data-after': true }, h('br'), h('p', {}, r.name), h('h1', { class: 'big long', tabindex: -1 }, `${say(r.goal, r)} 달성`)), h('div', { class: 'pad' }, h('br'), clover(256, '네 잎이 모두 채워진 클로버', 1)),
-      h('div', { class: 'pad mid' }, h('br'), h('h2', {}, `${r.people}명이 함께 채웠어요`), h('p', {}, `마지막 잎은 ${my.nick}님이 채웠어요`)),
+      h('div', { class: 'pad mid' }, h('br'), h('h2', {}, `${r.people.toLocaleString('ko-KR')}명이 함께 채웠어요`), h('p', {}, `마지막 잎은 ${my.nick}님이 채웠어요`)),
       h('div', { class: 'foot stack' }, h('button', { class: 'cta', onclick: () => invite(r, `${r.name}, ${say(r.goal, r)} 달성!`) }, '달성 소식 알리기'), h('button', { class: 'cta line', onclick: back }, '방으로 돌아가기'), signup));
     app.className = 'done';
   } else {
@@ -472,20 +545,25 @@ function welcome() {
 }
 function mine() {
   document.title = '내 정보, forTime'; if (!me.user?.ready) return go('/', true);
-  const [nickBox, nick] = field('mnick', '닉네임', { maxlength: 10, value: me.user.nick }, '다음 기록부터 새 이름으로 보여요'), links = Object.entries(me.user.links);
+  const [nickBox, nick] = field('mnick', '닉네임', { maxlength: 10, value: me.user.nick }, '들어간 방에도 바로 새 이름으로 바뀌어요'), links = Object.entries(me.user.links);
   const bye = () => { const d = h('dialog', { 'aria-labelledby': 'bt', onclose: () => d.remove() }, h('h2', { id: 'bt' }, '탈퇴할까요?'), h('p', { class: 'soft' }, '방의 합계는 남고, 내 이름과 한마디는 지워져요. 확인을 위해 카카오 로그인을 한 번 더 해요. 되돌릴 수 없어요.'), h('br'),
     h('button', { class: 'cta', onclick: async () => { try { location.href = (await call('/api/me/leave', 'POST')).to; } catch (e) { toast(e.message); } } }, '탈퇴하기'), h('p', { class: 'mid' }, h('button', { class: 'text', onclick: () => d.close() }, '계속 쓰기'))); document.body.append(d); d.showModal(); };
-  show(top(), h('div', { class: 'pad' }, h('h1', {}, '내 정보'), h('br')), h('form', { class: 'pad', novalidate: true, onsubmit: async (e) => { e.preventDefault(); try { me = await call('/api/me', 'POST', { nick: nick.value }); toast('저장했어요'); } catch (x) { toast(x.message); } } }, nickBox, h('button', { class: 'cta line', type: 'submit' }, '이름 저장')),
-    h('section', { class: 'pad' }, h('br'), h('h2', {}, '건강 앱 연결'), links.length ? h('ul', { class: 'my' }, links.map(([k, id]) => h('li', {}, h('a', { href: '/r/' + id }, h('span', {}, KIND[k][0]), h('span', { class: 'soft small' }, me.user.rooms.find((x) => x.id === id)?.name || '연결된 방'))))) : h('p', { class: 'soft small' }, HEALTH ? '달리기, 걷기, 계단 방에서 켤 수 있어요' : IPHONE ? '아이폰 앱을 준비하고 있어요. 지금은 직접 적어서 보태 주세요.' : '갤럭시 시험 앱에서 켤 수 있어요')),
+  const big = h('div', { class: 'bigface' }), grid = h('div', { class: 'faces', role: 'group', 'aria-label': '이모티콘 고르기' });
+  const draw = () => { big.replaceChildren(faceOf(me.user.face, me.user.nick, 88)); grid.replaceChildren(...FACES.map((f) => h('button', { type: 'button', 'aria-label': f, 'aria-pressed': String(me.user.face === 'e:' + f), onclick: () => save({ nick: me.user.nick, face: f }) }, f))); };
+  const save = async (body) => { try { me = body instanceof Blob ? await call('/api/me/face', 'POST', body) : await call('/api/me', 'POST', body); draw(); toast('바꿨어요'); } catch (x) { toast(x.message); } };
+  draw();
+  show(top(), h('div', { class: 'pad narrow' }, h('h1', {}, '내 정보')), h('section', { class: 'pad narrow mid' }, big, h('button', { class: 'text', onclick: async () => { const [f] = await pickFile(false); if (!f) return; try { await save(await shrink(f, 160, 50000, true)); } catch (e) { toast(e.message); } } }, '사진 고르기'), h('button', { class: 'text soft', onclick: () => save({ nick: me.user.nick, face: '' }) }, '기본으로'), h('p', { class: 'soft tiny' }, '사진이나 아래 이모티콘으로 나를 나타낼 수 있어요'), grid, h('br')),
+    h('form', { class: 'pad narrow', novalidate: true, onsubmit: (e) => { e.preventDefault(); save({ nick: nick.value }); } }, nickBox, h('button', { class: 'cta line', type: 'submit' }, '닉네임 바꾸기')),
+    h('section', { class: 'pad narrow' }, h('br'), h('h2', {}, '건강 앱 연결'), links.length ? h('ul', { class: 'my' }, links.map(([k, id]) => h('li', {}, h('a', { href: '/r/' + id }, h('span', {}, KIND[k][0]), h('span', { class: 'soft small' }, me.user.rooms.find((x) => x.id === id)?.name || '연결된 방'))))) : h('p', { class: 'soft small' }, HEALTH ? '달리기, 걷기, 계단 방에서 켤 수 있어요' : IPHONE ? '아이폰 앱을 준비하고 있어요. 지금은 직접 적어서 보태 주세요.' : '갤럭시 시험 앱에서 켤 수 있어요')),
     h('div', { class: 'foot' }, h('button', { class: 'text', onclick: async () => { await call('/api/me/out', 'POST').catch(() => {}); await whoami(); go('/'); } }, '로그아웃'), h('button', { class: 'text soft', onclick: bye }, '탈퇴')));
 }
 function privacy() {
   document.title = '개인정보 안내, forTime'; const part = (t, ...p) => h('section', {}, h('h2', {}, t), ...p.map((x) => h('p', { class: 'small' }, x)));
   show(top(), h('div', { class: 'pad doc' }, h('h1', {}, '개인정보 안내'), h('p', { class: 'soft small' }, '시험판 안내예요. 정식 공개 전에 다듬어요.'),
-    part('저장하는 것', '닉네임, 보탠 기록, 한마디, 응원, 들어간 방 목록이에요.', '카카오로 시작하면 카카오 회원번호를 되돌릴 수 없는 값으로 바꿔 같은 사람인지 알아보는 데만 써요. 카카오 닉네임은 처음 이름 칸을 채우는 데 써요. 이메일과 전화번호는 받지 않아요.'),
+    part('저장하는 것', '닉네임, 대표 사진이나 이모티콘, 보탠 기록, 한마디, 응원, 게시판 글과 사진, 들어간 방 목록이에요.', '사진은 휴대폰에서 500KB보다 작게 줄여 올리고, 촬영 위치 같은 숨은 정보는 지워요. 사진은 그 방을 볼 수 있는 사람에게 보여요.', '카카오로 시작하면 카카오 회원번호를 되돌릴 수 없는 값으로 바꿔 같은 사람인지 알아보는 데만 써요. 카카오 닉네임은 처음 이름 칸을 채우는 데 써요. 이메일과 전화번호는 받지 않아요.'),
     part('건강 앱을 연결하면', '연결한 방의 종류에 맞는 하루 합계 하나만 가져와요. 달리기 거리, 움직인 거리, 걸음 수, 오른 층수 중 하나예요.', '심박수, 체중, 수면, 이동 경로는 읽지 않아요. 가져온 숫자는 그 방 사람들에게 보이고, 광고에 쓰거나 팔지 않아요.', '아이폰 단축어로 연결하면 최근 이틀 기록의 값, 시작 시각, 출처(기기 이름)가 전송돼요. 하루 합계를 내는 데만 쓰고 저장하지 않아요.', '방이나 휴대폰 설정에서 언제든 끌 수 있어요.'),
-    part('지우는 때', '방이 닫히면 그 방의 기록과 닉네임을 지우고 합계만 남겨요. 탈퇴하면 계정을 지우고, 열려 있는 방에서는 이름과 한마디를 지워요.'),
-    part('같이할래요에 올리면', '방 이름, 주제, 소개, 진행률, 남은 자리, 방장 닉네임이 누구에게나 보여요. 기록과 한마디는 함께하는 사람에게만 보여요.'),
+    part('지우는 때', '방이 닫히면 그 방의 기록, 닉네임, 설명, 게시판, 사진을 지우고 합계만 남겨요. 방에서 나가거나 탈퇴하면 이름과 한마디, 내가 쓴 글과 사진을 지워요.'),
+    part('같이할래요에 올리면', '방 이름, 주제, 설명과 방 사진, 진행률, 남은 자리, 방장 닉네임이 누구에게나 보여요. 기록, 한마디, 게시판은 함께하는 사람에게만 보여요.'),
     part('맡기는 곳', '서버와 저장 공간은 Cloudflare를 써요. 정보가 해외 서버에 저장될 수 있어요.'),
     part('나이', '만 14세 미만은 가입할 수 없어요.'),
     me.contact ? part('문의', me.contact) : null, h('br')));

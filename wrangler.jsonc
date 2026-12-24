@@ -4,18 +4,20 @@
   "main": "src/worker.js",
   "compatibility_date": "2026-11-01",
   "workers_dev": true,
-  "assets": { "directory": "./public", "binding": "ASSETS", "run_worker_first": ["/api/*", "/auth/*", "/r/*", "/", "/new", "/find", "/me", "/welcome", "/privacy", "/connect/*"], "not_found_handling": "none", "html_handling": "none" },
+  "assets": { "directory": "./public", "binding": "ASSETS", "run_worker_first": ["/api/*", "/auth/*", "/r/*", "/", "/new", "/find", "/p/*", "/me", "/welcome", "/privacy", "/connect/*"], "not_found_handling": "none", "html_handling": "none" },
   "version_metadata": { "binding": "VERSION" },
   "durable_objects": { "bindings": [
     { "name": "ROOMS", "class_name": "Room" },
     { "name": "ACCOUNTS", "class_name": "Account" },
     { "name": "KEYS", "class_name": "Keys" },
-    { "name": "LOBBY", "class_name": "Lobby" }
+    { "name": "LOBBY", "class_name": "Lobby" },
+    { "name": "PHOTOS", "class_name": "Photos" }
   ] },
   "migrations": [
     { "tag": "v1", "new_sqlite_classes": ["Room"] },
     { "tag": "v2", "new_sqlite_classes": ["Account", "Keys"] },
-    { "tag": "v3", "new_sqlite_classes": ["Lobby"] }
+    { "tag": "v3", "new_sqlite_classes": ["Lobby"] },
+    { "tag": "v4", "new_sqlite_classes": ["Photos"] }
   ],
   // 짧은 시간에 방을 마구 만들거나 요청을 쏟아내는 것을 막습니다
   "ratelimits": [

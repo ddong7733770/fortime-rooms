@@ -1,5 +1,5 @@
 import { DurableObject } from 'cloudflare:workers';
-import { Problem, RULES, cleanText } from './rules.js';
+import { FACES, Problem, RULES, cleanText } from './rules.js';
 
 const enc = new TextEncoder();
 const hex = (b) => [...new Uint8Array(b)].map((n) => n.toString(16).padStart(2, '0')).join('');
@@ -27,7 +27,7 @@ export class Account extends DurableObject {
   async get() { return this.load(); }
   async enter(nick) {
     const me = await this.load(); if (me) return me;
-    const v = { nick: [...(nick || '')].slice(0, RULES.nickMax).join(''), ready: false, links: {}, rooms: [], at: Date.now() };
+    const v = { nick: [...(nick || '')].slice(0, RULES.nickMax).join(''), ready: false, face: '', links: {}, rooms: [], at: Date.now() };
     await this.save(v); return v;
   }
   async setup(body) {
@@ -35,9 +35,11 @@ export class Account extends DurableObject {
       const me = await this.load(); if (!me) throw new Problem('다시 로그인해 주세요', 401);
       const nick = cleanText(body.nick, RULES.nickMax, '닉네임');
       if (!me.ready && body.adult !== true) throw new Problem('만 14세 이상만 가입할 수 있어요');
+      if (body.face !== undefined) { if (body.face !== '' && !FACES.includes(body.face)) throw new Problem('이모티콘을 다시 골라 주세요'); me.face = body.face && 'e:' + body.face; }
       Object.assign(me, { nick, ready: true }); await this.save(me); return { ok: true, data: me };
     } catch (e) { if (e instanceof Problem) return { ok: false, status: e.status, error: e.message }; throw e; }
   }
+  async face(v) { const me = await this.load(); if (!me) return null; const old = me.face || ''; me.face = v; await this.save(me); return { old, me }; }
   async visit(id, name) {
     const me = await this.load(); if (!me || (me.rooms[0]?.id === id && me.rooms[0].name === name)) return;
     me.rooms = [{ id, name }, ...me.rooms.filter((r) => r.id !== id)].slice(0, 100); await this.save(me);

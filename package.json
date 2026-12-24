@@ -6,7 +6,7 @@
     "dev": "wrangler dev",
     "deploy": "wrangler deploy",
     "dev:login": "node test/fake-kakao.mjs & wrangler dev --var TEST_KAKAO:http://localhost:9999 KAKAO_REST_KEY:key KAKAO_CLIENT_SECRET:secret",
-    "test:login": "node --test test/login.test.mjs && sleep 61 && node --test test/public.test.mjs"
+    "test:login": "node --test --test-force-exit test/login.test.mjs && sleep 61 && node --test --test-force-exit test/public.test.mjs && sleep 61 && node --test --test-force-exit test/photo.test.mjs"
   },
   "devDependencies": {
     "wrangler": "^4.177.0"

@@ -8,12 +8,16 @@ export const RULES = {
   backDays: 6, // 며칠 전 기록까지 넣을 수 있는지
   bigShare: 0.3, // 한 번에 목표의 이 비율을 넘으면 되묻기
   guestRecords: 3, // 가입하지 않은 사람이 방마다 남길 수 있는 기록 수
-  capMin: 5, capMax: 100, // '같이할래요' 방의 인원
+  capMin: 5, capMax: 10000, // '같이할래요' 방의 인원
   publicRooms: 5, // 한 사람이 동시에 참여할 수 있는 '같이할래요' 방
   noticeHours: 24, // 링크로만 열었던 방을 공개로 바꿀 때 참여자에게 먼저 알리는 시간
   idleDays: 7, // 이만큼 기록이 없으면 방장이 내보낼 수 있음
   hideReports: 3, // 이만큼 신고가 쌓이면 목록에서 숨김
-  introMax: 60,
+  aboutMax: 100, aboutPhotos: 3, // 방 설명과 사진
+  postMax: 30, postsPerDay: 20, photosPerDay: 5, // 게시판: 한 사람이 하루에 쓸 수 있는 글과 사진
+  roomPhotos: 1000, // 방 하나에 둘 수 있는 게시판 사진
+  photoBytes: 500000,
+  wordMax: 6,
   nameMax: 20, nickMax: 10, noteMax: 30,
 };
 // 저장은 항상 정수로 합니다. 거리는 m, 시간은 분, 횟수는 그대로.
@@ -22,7 +26,8 @@ export const UNITS = {
   hour: { base: 60, dayMax: 720, goalMax: 100000 * 60 },
   count: { base: 1, dayMax: null, goalMax: 10000000 },
 };
-export const COUNT_WORDS = ['회', '걸음', '층', '권', '쪽', '개'];
+// 대표 이모티콘. 여기 있는 것만 고를 수 있습니다
+export const FACES = [...'🙂😎🤓🥳😴🤗🐰🐻🐱🐶🐼🦊🐯🐸🐧🐥🦉🐢🌱🌷🌻🍀🌙⭐🔥🏃🚶🚴🏊🧘📚✏🎧🎨☕🍎'];
 export const TOPICS = ['달리기', '걷기', '독서', '공부', '봉사활동', '계단 오르기', '기타'];
 
 // 건강 앱에서 무엇을 가져올지. 달리기 방은 달리기 운동만, 걷기 방은 움직인 거리 전체입니다
@@ -35,7 +40,7 @@ export function metricOf(room) {
 // '같이할래요' 모집 조건
 export function checkPub(b) {
   if (!b || !Number.isInteger(b.cap) || b.cap < RULES.capMin || b.cap > RULES.capMax) throw new Problem(`인원은 ${RULES.capMin}명에서 ${RULES.capMax}명까지 정할 수 있어요`);
-  return { cap: b.cap, intro: cleanText(b.intro ?? '', RULES.introMax, '소개', false) };
+  return { cap: b.cap };
 }
 export const isPublic = (room, now) => Boolean(room.pub && now >= room.pub.from);
 
@@ -79,11 +84,12 @@ export function checkRoom(b, now) {
   if (b.endDay > last) throw new Problem(`마감일은 ${RULES.maxDays}일 안에서 고를 수 있어요`);
   let word = '', dayMax = unit.dayMax;
   if (b.unit === 'count') {
-    if (!COUNT_WORDS.includes(b.word)) throw new Problem('세는 말을 골라 주세요');
-    word = b.word; dayMax = b.dayMax;
+    word = cleanText(b.word, RULES.wordMax, '단위'); if (/\d/.test(word)) throw new Problem('단위에는 숫자를 넣을 수 없어요');
+    dayMax = b.dayMax;
     if (!Number.isInteger(dayMax) || dayMax < 1 || dayMax > unit.goalMax) throw new Problem('하루 상한을 확인해 주세요');
   }
-  const spec = { name, host, topic, unit: b.unit, word, goal, dayMax, endDay: b.endDay };
+  const about = cleanText(b.about ?? '', RULES.aboutMax, '방 설명', false);
+  const spec = { name, host, topic, about, unit: b.unit, word, goal, dayMax, endDay: b.endDay };
   // 건강 앱으로 잴 수 있는 방만 '건강 앱 기록만'을 고를 수 있습니다
   return { ...spec, only: b.only === true && metricOf(spec) !== null };
 }
