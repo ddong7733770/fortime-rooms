@@ -129,7 +129,7 @@ export function readShortcut(b, metric) {
   if (!amounts.length) return [];
   if (amounts.length > 5000) throw new Problem('기록이 너무 많아요. 시작일을 최근 2일로 줄여 주세요');
   if (days.length !== amounts.length) throw new Problem('day 칸에 건강 샘플의 시작일을 넣어 주세요');
-  if (from.length !== amounts.length) throw new Problem('from 칸에 건강 샘플의 출처를 넣어 주세요');
+  if (from.length !== amounts.length) throw new Problem('from 칸에 건강 샘플의 소스(출처)를 넣어 주세요');
   const sums = new Map();
   amounts.forEach((t, i) => {
     const m = t.replace(/,/g, '').match(/^(\d+(?:\.\d+)?(?:e[+-]?\d+)?)\s*(\S*)/i), day = dayIn(days[i]);
