@@ -5,6 +5,8 @@ import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import android.os.PowerManager
+import android.view.WindowManager
 import android.webkit.CookieManager
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
@@ -46,7 +48,7 @@ class MainActivity : ComponentActivity() {
             val b = i.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout() or WindowInsetsCompat.Type.ime())
             v.setPadding(b.left, b.top, b.right, b.bottom); WindowInsetsCompat.CONSUMED
         }
-        web.settings.apply { javaScriptEnabled = true; domStorageEnabled = true; allowFileAccess = false; allowContentAccess = false }
+        web.settings.apply { javaScriptEnabled = true; domStorageEnabled = true; allowFileAccess = false; allowContentAccess = false; userAgentString = "$userAgentString forTimeApp/2" }
         CookieManager.getInstance().setAcceptThirdPartyCookies(web, false)
         web.webViewClient = Client()
         // 통로는 우리 주소에서만 열립니다. 카카오 로그인 화면 등 다른 주소는 건강 기록을 요청할 수 없습니다
@@ -63,8 +65,13 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); val to = start(intent); if (to.endsWith("/privacy")) web.loadUrl(to) }
     override fun onSaveInstanceState(out: Bundle) { super.onSaveInstanceState(out); web.saveState(out) }
-    override fun onResume() { super.onResume(); web.onResume(); runCatching { page?.postMessage("{\"event\":\"resume\"}") } }
-    override fun onPause() { web.onPause(); CookieManager.getInstance().flush(); super.onPause() }
+    override fun onResume() { super.onResume(); runCatching { page?.postMessage("{\"event\":\"resume\"}") } }
+    // 화면이 꺼진 것(off)과 다른 앱으로 넘어간 것을 구분해 웹에 알립니다. 공부 타이머가 이 값으로 멈출지 정합니다
+    override fun onPause() {
+        val off = !(getSystemService(POWER_SERVICE) as PowerManager).isInteractive
+        runCatching { page?.postMessage("{\"event\":\"leave\",\"off\":$off}") }
+        CookieManager.getInstance().flush(); super.onPause()
+    }
     override fun onDestroy() { asking?.complete(Unit); (web.parent as? FrameLayout)?.removeView(web); web.destroy(); super.onDestroy() }
 
     private fun answer(text: String, reply: JavaScriptReplyProxy) {
@@ -76,6 +83,7 @@ class MainActivity : ComponentActivity() {
                 when (q.optString("cmd")) {
                     "status" -> a.put("state", health.state()).put("granted", health.granted(metric))
                     "allow" -> { asking?.complete(Unit); val wait = CompletableDeferred<Unit>().also { asking = it }; ask.launch(health.needs(metric)); wait.await(); a.put("granted", health.granted(metric)) }
+                    "awake" -> if (q.optBoolean("on")) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                     "install" -> open("market://details?id=${Health.PROVIDER}".toUri())
                     "read" -> a.put("days", JSONArray().apply { health.read(metric, LocalDate.parse(q.getString("from")), LocalDate.parse(q.getString("to"))).forEach { (day, n) -> put(JSONObject().put("day", day).put("amount", n)) } })
                     else -> a.put("error", "모르는 요청이에요")
@@ -90,7 +98,7 @@ class MainActivity : ComponentActivity() {
     private inner class Client : WebViewClient() {
         override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
             val uri = request.url
-            if (uri.scheme == "https" && (uri.toString().startsWith(BuildConfig.SITE + "/") || uri.host.orEmpty().let { it == "kakao.com" || it.endsWith(".kakao.com") })) return false
+            if (uri.scheme == "https" && (uri.toString().startsWith(BuildConfig.SITE + "/") || uri.host.orEmpty().let { it == "kakao.com" || it.endsWith(".kakao.com") || it == "nid.naver.com" })) return false
             if (!request.isForMainFrame) return false
             if (uri.scheme == "intent") {
                 // 카카오톡으로 로그인: 카카오톡만 열 수 있게 좁힙니다

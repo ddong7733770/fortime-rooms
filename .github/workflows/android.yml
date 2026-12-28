@@ -5,7 +5,7 @@ on:
     paths: ['android/**', '.github/workflows/android.yml']
   workflow_dispatch:
 permissions:
-  contents: read
+  contents: write # 시험 앱을 받는 주소(릴리스)를 새로 고칩니다
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -21,3 +21,8 @@ jobs:
       - run: cp android/app/build/outputs/apk/debug/app-debug.apk forTime-test.apk
       - uses: actions/upload-artifact@v4
         with: { name: forTime-test, path: forTime-test.apk, if-no-files-found: error }
+      - name: 받는 주소에 올리기
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: |
+          gh release view galaxy-test >/dev/null 2>&1 || gh release create galaxy-test --prerelease --title "갤럭시 시험 앱" --notes "forTime 갤럭시 시험 앱입니다. 정식 앱이 아니며 시험용 서명을 씁니다."
+          gh release upload galaxy-test forTime-test.apk --clobber

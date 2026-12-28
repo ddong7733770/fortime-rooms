@@ -121,3 +121,27 @@ textarea{display:block;width:100%;margin-top:6px;padding:12px 14px;border:1px so
 .with select{width:clamp(118px,34%,160px)}.with input{min-width:0}
 @media (min-width:600px){.pad{padding:0 28px}.top{padding:10px 20px 4px 28px}h1{font-size:30px}.found.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:0 28px}.tools .two{max-width:420px}.scroll{margin:0 -28px;padding:3px 28px}dialog{margin:auto;border-radius:24px}.thumbs>button,.slot{width:112px;height:112px}.join{border-radius:24px}}
 @media (min-width:860px){.cols{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.05fr);gap:12px;align-items:start}.left .clover{width:min(30vw,340px)}.right{padding-top:8px}.right .tabs{margin-top:0}.facts,.tools+.pad{width:100%}}
+
+/* ---------- 가입 단추 ---------- */
+.joins{display:grid;gap:10px}.joins .cta{margin:0}.google{background:#fff;color:#1F1F1F;border:1px solid #747775}.google:hover{background:#F6F6F6}.naver{background:#03A94D;color:#fff}.naver:hover{background:#028A3E}
+/* ---------- 오늘의 카드 ---------- */
+.today{margin:8px 0 26px;padding:18px;border-radius:18px;background:var(--mist)}.today p{margin-top:8px}.today .one{font-size:15px}.today .cta{margin-top:14px}
+.today summary{min-height:44px;display:flex;align-items:center;color:var(--green);font-size:14px;font-weight:600;cursor:pointer}
+/* ---------- 마감과 순위 ---------- */
+.when{display:flex;align-items:center;justify-content:center;gap:8px;margin:6px 0 2px;font-size:15px}.dday{padding:3px 10px;border-radius:9px;background:var(--ink);color:#fff;font-size:15px;letter-spacing:.01em}
+.ranks{list-style:none;margin:6px 0 0;padding:0}
+.ranks li{position:relative;display:flex;align-items:center;gap:10px;min-height:72px;padding:10px 0 10px 4px;border-bottom:1px solid var(--line);background:#fff}
+.ranks .own{background:var(--mist);border-radius:14px;border-color:transparent;margin:2px -8px;padding-left:12px;padding-right:8px}.far .own{margin-top:18px}
+.ranks .rise{z-index:3;border-radius:14px;background:var(--leaf);box-shadow:0 12px 28px rgba(18,41,28,.22)}
+.no{flex:none;min-width:1.5em;text-align:center;font-size:18px}.up{position:absolute;top:4px;left:2px;color:var(--green);font-size:11px;font-weight:700}
+.line1{display:flex;align-items:baseline;justify-content:space-between;gap:8px}.name{min-width:0}.name b{font-weight:600}.name .tag{margin-left:6px;white-space:nowrap}.sum1{flex:none;font-weight:700}
+.line2{display:flex;align-items:center;gap:8px;margin-top:5px}.gauge{flex:1;height:10px;border-radius:5px;background:#E3EADF;overflow:hidden}.gauge i{display:block;width:0;min-width:3px;height:100%;border-radius:5px;background:var(--green);transition:width .9s cubic-bezier(.3,1.25,.5,1)}
+.pct{flex:none;min-width:3.4em;text-align:right;font-size:13px;font-weight:600;color:var(--soft)}
+.live{background:var(--ink);color:#fff}.live::before{content:"";display:inline-block;width:6px;height:6px;margin:0 4px 1px 0;border-radius:3px;background:#7CE0A4;animation:blink 1.6s infinite}@keyframes blink{50%{opacity:.25}}
+.under-all{padding:12px 0 20px}.under-all .health{margin-top:10px}
+/* ---------- 타이머 ---------- */
+.clock{width:100vw;max-width:none;height:100dvh;max-height:none;margin:0;padding:calc(40px + env(safe-area-inset-top)) 24px calc(24px + env(safe-area-inset-bottom));border-radius:0;background:#0B1510;color:#DCE8DF;text-align:center}
+.clock[open]{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px}.tt{font-size:17px}.tbig{font-size:clamp(52px,17vw,120px);line-height:1.1;font-weight:700;letter-spacing:-.02em}.tsum{font-size:18px;color:#A9C2B0}.tnote{max-width:24em;margin-top:14px;font-size:14px;color:#A9C2B0}
+.task{display:grid;gap:8px;width:100%;max-width:360px;margin-top:16px;padding:18px;border-radius:18px;background:#1C3226}.task b{font-size:18px}.tfoot{width:100%;max-width:360px;margin-top:28px}.clock .text{color:#A9C2B0}
+@media (min-width:600px){dialog.clock{margin:0;border-radius:0}}
+@media (prefers-reduced-motion:reduce){.live::before{animation:none}}

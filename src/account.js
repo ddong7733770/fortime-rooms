@@ -20,14 +20,14 @@ export class Keys extends DurableObject {
 let cached;
 const keys = async (env) => (cached ||= await env.KEYS.get(env.KEYS.idFromName('main')).get());
 
-// 회원 한 사람. 카카오 회원번호는 저장하지 않고, 되돌릴 수 없게 바꾼 값으로만 구분합니다
+// 회원 한 사람. 회원번호는 저장하지 않고, 되돌릴 수 없게 바꾼 값으로만 구분합니다
 export class Account extends DurableObject {
   async load() { return (await this.ctx.storage.get('me')) || null; }
   save(me) { return this.ctx.storage.put('me', me); }
   async get() { return this.load(); }
-  async enter(nick) {
+  async enter(nick, via) {
     const me = await this.load(); if (me) return me;
-    const v = { nick: [...(nick || '')].slice(0, RULES.nickMax).join(''), ready: false, face: '', links: {}, rooms: [], at: Date.now() };
+    const v = { nick: [...(nick || '')].slice(0, RULES.nickMax).join(''), ready: false, via, face: '', links: {}, rooms: [], at: Date.now() };
     await this.save(v); return v;
   }
   async setup(body) {
@@ -56,6 +56,8 @@ export class Account extends DurableObject {
   async unseat(id) { const me = await this.load(); if (!me?.pubs?.some((p) => p.id === id)) return; me.pubs = me.pubs.filter((p) => p.id !== id); await this.save(me); }
   async code(metric, hashed) { const me = await this.load(); if (!me) return; me.codes = { ...me.codes, [metric]: hashed }; await this.save(me); }
   async check(metric, hashed) { const me = await this.load(); return me?.ready && me.links[metric] && me.codes?.[metric] && same(me.codes[metric], hashed) ? { nick: me.nick, room: me.links[metric] } : null; }
+  // 지금 타이머를 켠 방. 바꾸면서 전에 켠 방을 돌려줍니다
+  async run(id) { const me = await this.load(); if (!me) return null; const old = me.run || null; me.run = id; await this.save(me); return old; }
   async wipe() { const me = await this.load(); await this.ctx.storage.deleteAll(); return me; }
 }
 
@@ -77,7 +79,31 @@ export function readCode(t) {
   try { return { id: hex(Uint8Array.from(atob(m[1].replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0))), metric: LETTER[m[2]], code: m[0] }; } catch { return null; }
 }
 export const account = (env, id) => env.ACCOUNTS.get(env.ACCOUNTS.idFromName(id));
-export const loginReady = (env) => Boolean(env.KAKAO_REST_KEY && env.KAKAO_CLIENT_SECRET);
+/* ---------- 가입 방법 세 가지 ----------
+ * 키 두 개가 모두 들어 있는 방법만 화면에 나옵니다. 회원번호는 되돌릴 수 없는 값으로 바꿔서만 씁니다 */
+const T = (env, path, real) => (env.TEST_KAKAO ? env.TEST_KAKAO + path : real);
+const post = (url, body, headers = {}) => fetch(url, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded;charset=utf-8', ...headers }, body: new URLSearchParams(body) });
+const WAYS = {
+  google: {
+    keys: ['GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET'], ask: (env) => T(env, '/g/auth', 'https://accounts.google.com/o/oauth2/v2/auth'), more: { scope: 'openid profile' }, token: (env) => T(env, '/g/token', 'https://oauth2.googleapis.com/token'),
+    // 구글 서버에서 직접 받은 표이므로 받는 곳과 발급자, 기한을 확인하고 씁니다
+    async who(env, t) { const p = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(t.id_token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0)))); if (p.aud !== env.GOOGLE_CLIENT_ID || !['https://accounts.google.com', 'accounts.google.com'].includes(p.iss) || !(p.exp > Date.now() / 1000) || !p.sub) return null; return { id: p.sub, nick: p.given_name || p.name }; },
+    off: (env, t) => post(T(env, '/g/revoke', 'https://oauth2.googleapis.com/revoke'), { token: t.access_token }),
+  },
+  kakao: {
+    keys: ['KAKAO_REST_KEY', 'KAKAO_CLIENT_SECRET'], ask: (env) => T(env, '/oauth/authorize', 'https://kauth.kakao.com/oauth/authorize'), more: {}, token: (env) => T(env, '/oauth/token', 'https://kauth.kakao.com/oauth/token'),
+    async who(env, t) { const r = await fetch(T(env, '/v2/user/me', 'https://kapi.kakao.com/v2/user/me'), { headers: { authorization: `Bearer ${t.access_token}` } }), u = await r.json().catch(() => ({})); if (!r.ok || !u.id) { console.error('kakao user', r.status, u.code); return null; } return { id: u.id, nick: u.kakao_account?.profile?.nickname || u.properties?.nickname }; },
+    off: (env, t) => fetch(T(env, '/v1/user/unlink', 'https://kapi.kakao.com/v1/user/unlink'), { method: 'POST', headers: { authorization: `Bearer ${t.access_token}` } }),
+  },
+  naver: {
+    keys: ['NAVER_CLIENT_ID', 'NAVER_CLIENT_SECRET'], ask: (env) => T(env, '/n/authorize', 'https://nid.naver.com/oauth2.0/authorize'), more: {}, token: (env) => T(env, '/n/token', 'https://nid.naver.com/oauth2.0/token'),
+    async who(env, t) { const r = await fetch(T(env, '/n/me', 'https://openapi.naver.com/v1/nid/me'), { headers: { authorization: `Bearer ${t.access_token}` } }), u = await r.json().catch(() => ({})); if (!r.ok || !u.response?.id) { console.error('naver user', r.status, u.resultcode); return null; } return { id: u.response.id, nick: u.response.nickname }; },
+    off: (env, t) => post(T(env, '/n/token', 'https://nid.naver.com/oauth2.0/token'), { grant_type: 'delete', client_id: env.NAVER_CLIENT_ID, client_secret: env.NAVER_CLIENT_SECRET, access_token: t.access_token }),
+  },
+};
+export const ways = (env) => Object.keys(WAYS).filter((w) => WAYS[w].keys.every((k) => env[k]));
+export const missing = (env) => Object.values(WAYS).flatMap((w) => w.keys).filter((k) => !env[k]);
+export const loginReady = (env) => ways(env).length > 0;
 export async function whoIs(req, env) {
   const c = cookies(req).ft; if (!c || !loginReady(env)) return null;
   const d = await open(env, c); if (!d || d.k !== 'in') return null;
@@ -85,44 +111,40 @@ export async function whoIs(req, env) {
 }
 export const signOut = (url) => cookie(url, 'ft', '', 0);
 
-/* ---------- 카카오 로그인 ---------- */
-const AUTH = (env) => env.TEST_KAKAO || 'https://kauth.kakao.com';
-const API = (env) => env.TEST_KAKAO || 'https://kapi.kakao.com';
+/* ---------- 로그인 ---------- */
 const safeNext = (v) => (typeof v === 'string' && /^\/(r\/[0-9A-Z]{8}|me|new|find)?$/.test(v) ? v : '/');
-const back = (url) => `${url.origin}/auth/kakao/callback`;
-async function begin(url, env, data) {
-  const state = hex(crypto.getRandomValues(new Uint8Array(16)));
-  const to = new URL('/oauth/authorize', AUTH(env));
-  to.search = new URLSearchParams({ response_type: 'code', client_id: env.KAKAO_REST_KEY, redirect_uri: back(url), state });
-  return { to: to.href, set: cookie(url, 'ft_go', await seal(env, { k: 'go', state, ...data }, 600), 600, '/auth') };
+const back = (url, way) => `${url.origin}/auth/${way}/callback`;
+async function begin(url, env, way, data) {
+  const state = hex(crypto.getRandomValues(new Uint8Array(16))), w = WAYS[way], to = new URL(w.ask(env));
+  to.search = new URLSearchParams({ response_type: 'code', client_id: env[w.keys[0]], redirect_uri: back(url, way), state, ...w.more });
+  return { to: to.href, set: cookie(url, 'ft_go', await seal(env, { k: 'go', way, state, ...data }, 600), 600, '/auth') };
 }
-export async function leave(url, env, user) { return begin(url, env, { next: '/', leave: user.id }); }
+export async function leave(url, env, user) { return begin(url, env, WAYS[user.via] ? user.via : 'kakao', { next: '/', leave: user.id }); }
 const go = (to, ...set) => { const h = new Headers({ location: to, 'cache-control': 'no-store' }); set.forEach((c) => h.append('set-cookie', c)); return new Response(null, { status: 302, headers: h }); };
 
 export async function auth(req, url, env, onLeave) {
   if (req.method !== 'GET') return new Response(null, { status: 405 });
-  if (!loginReady(env)) return go('/?m=off');
-  if (url.pathname === '/auth/kakao') { const b = await begin(url, env, { next: safeNext(url.searchParams.get('next')) }); return go(b.to, b.set); }
-  if (url.pathname !== '/auth/kakao/callback') return go('/');
+  const [, , way, step, extra] = url.pathname.split('/'), w = Object.hasOwn(WAYS, way) ? WAYS[way] : null;
+  if (!w || extra !== undefined || (step !== undefined && step !== 'callback')) return go('/');
+  if (!ways(env).includes(way)) return go('/?m=off');
+  if (!step) { const b = await begin(url, env, way, { next: safeNext(url.searchParams.get('next')) }); return go(b.to, b.set); }
   const clear = cookie(url, 'ft_go', '', 0, '/auth'), trip = await open(env, cookies(req).ft_go);
   const code = url.searchParams.get('code'), state = url.searchParams.get('state') || '';
-  if (!trip || trip.k !== 'go' || !same(trip.state, state)) return go('/?m=again', clear);
+  if (!trip || trip.k !== 'go' || trip.way !== way || !same(trip.state, state)) return go('/?m=again', clear);
   if (!code) return go(trip.next + '?m=cancel', clear);
   try {
-    const t = await fetch(new URL('/oauth/token', AUTH(env)), { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded;charset=utf-8' }, body: new URLSearchParams({ grant_type: 'authorization_code', client_id: env.KAKAO_REST_KEY, client_secret: env.KAKAO_CLIENT_SECRET, redirect_uri: back(url), code }) });
+    const t = await post(w.token(env), { grant_type: 'authorization_code', client_id: env[w.keys[0]], client_secret: env[w.keys[1]], redirect_uri: back(url, way), code, ...(way === 'naver' ? { state } : {}) });
     const token = await t.json().catch(() => ({}));
-    if (!t.ok || !token.access_token) { console.error('kakao token', t.status, token.error, token.error_code); return go(trip.next + '?m=fail', clear); }
-    const bearer = { authorization: `Bearer ${token.access_token}` };
-    const u = await fetch(new URL('/v2/user/me', API(env)), { headers: bearer }), user = await u.json().catch(() => ({}));
-    if (!u.ok || !user.id) { console.error('kakao user', u.status, user.code); return go(trip.next + '?m=fail', clear); }
-    const id = await sign((await keys(env)).person, `kakao:${user.id}`);
+    if (!t.ok || !token.access_token) { console.error(way, 'token', t.status, token.error, token.error_code); return go(trip.next + '?m=fail', clear); }
+    const user = await w.who(env, token); if (!user) return go(trip.next + '?m=fail', clear);
+    const id = await sign((await keys(env)).person, `${way}:${user.id}`);
     if (trip.leave) {
       if (trip.leave !== id) return go('/me?m=other', clear);
-      const r = await fetch(new URL('/v1/user/unlink', API(env)), { method: 'POST', headers: bearer }); if (!r.ok) console.error('kakao unlink', r.status);
+      const r = await w.off(env, token); if (!r.ok) console.error(way, 'unlink', r.status);
       const me = await account(env, id).wipe(); if (me) await onLeave(id, me);
       return go('/?m=bye', clear, signOut(url));
     }
-    const me = await account(env, id).enter(user.kakao_account?.profile?.nickname || user.properties?.nickname);
+    const me = await account(env, id).enter(user.nick, way);
     return go(me.ready ? trip.next : `/welcome?next=${encodeURIComponent(trip.next)}`, clear, cookie(url, 'ft', await seal(env, { k: 'in', id }, LIFE), LIFE));
   } catch (e) { console.error(e); return go(trip.next + '?m=fail', clear); }
 }

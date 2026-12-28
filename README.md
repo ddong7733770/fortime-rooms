@@ -26,17 +26,27 @@ http://localhost:8787 을 엽니다. 서버 시험은 다른 창에서 `npm test
 
 로그인 시험은 `npm run dev:login`을 켜 두고 `npm run test:login`(진짜 카카오에는 연결하지 않습니다). 화면 시험은 `python3 test/login_browser.py`.
 
-## 카카오 로그인 켜기
+## 가입 방법 켜기 (구글, 카카오, 네이버)
 
-키를 넣기 전에는 로그인 버튼이 나오지 않고, 나머지는 그대로 작동합니다.
+키 두 개가 모두 들어 있는 방법만 화면에 나옵니다. Cloudflare의 `fortime-rooms` > Settings > Variables and Secrets에 꼭 **Secret** 종류로 넣습니다. 빠진 이름은 `/api/me`의 `missing`에 나옵니다(시험 기간에만).
 
-1. [카카오 디벨로퍼스](https://developers.kakao.com)에서 앱을 만들고 카카오 로그인을 켭니다.
-2. REST API 키의 리다이렉트 URI에 `https://fortime-rooms.d7733770.workers.dev/auth/kakao/callback`을 넣습니다.
-3. Cloudflare의 `fortime-rooms` 설정에서 비밀 값(Secret)으로 `KAKAO_REST_KEY`, `KAKAO_CLIENT_SECRET`을 넣습니다.
+| 방법 | 넣을 이름 | 등록할 돌아올 주소 |
+| --- | --- | --- |
+| 카카오 | `KAKAO_REST_KEY`, `KAKAO_CLIENT_SECRET` | `/auth/kakao/callback` |
+| 구글 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | `/auth/google/callback` |
+| 네이버 | `NAVER_CLIENT_ID`, `NAVER_CLIENT_SECRET` | `/auth/naver/callback` |
 
-꼭 Secret 종류로 넣습니다. 로그인이 안 켜지면 `/api/me`의 `missing`에 빠진 이름이 나옵니다(시험 기간에만).
+주소 앞에는 `https://fortime-rooms.d7733770.workers.dev`를 붙입니다. 가입 방법이 다르면 다른 사람으로 셉니다.
 
 이 저장소에는 키를 절대 적지 않습니다.
+
+## 타이머와 순위
+
+- 시간 방은 타이머로만 기록합니다. 시간은 서버가 재고, 1분이 찰 때마다 하루 기록 하나에 더합니다.
+- **공부** 방은 다른 앱이나 창으로 가면 멈춥니다. 소식이 100초 끊겨도 마지막 소식까지만 셉니다. 웹은 화면 꺼짐과 앱 전환을 구분하지 못해 둘 다 멈추고, 갤럭시 앱은 화면 꺼짐을 구분해 이어 셉니다.
+- 다른 시간 방은 화면을 떠나도 이어집니다. 방장이 정한 간격(15·30·45·60분)마다 확인하고, 5분 안에 답이 없으면 확인 시각까지만 셉니다.
+- 순위는 누적 상위 30명과 내 순위입니다. 기록 내역은 본인과 방장만 봅니다.
+- 시험: `npm run dev:login -- TEST_BOOT:$(date +%s%3N)`으로 시계를 60배 빠르게 돌리고 `npm run test:timer`.
 
 ## 프로필, 방 설명, 게시판
 
@@ -66,7 +76,7 @@ http://localhost:8787 을 엽니다. 서버 시험은 다른 창에서 `npm test
 
 ## 갤럭시 시험 앱
 
-`android/`는 위 주소를 그대로 보여 주면서 헬스 커넥트의 하루 합계만 읽어 주는 작은 앱입니다. `main`에 올리면 GitHub Actions의 "갤럭시 시험 앱"이 설치 파일을 만듭니다.
+`android/`는 위 주소를 그대로 보여 주면서 헬스 커넥트의 하루 합계만 읽어 주는 작은 앱입니다. `main`에 올리면 GitHub Actions의 "갤럭시 시험 앱"이 설치 파일을 만들어 릴리스 `galaxy-test`에 올립니다. 이용자는 사이트의 `/galaxy`에서 받습니다.
 
 - 사람이 건강 앱에 손으로 적은 기록은 뺍니다.
 - 여러 앱이 같은 걸음을 적었으면 더하지 않고 하루마다 가장 큰 앱 하나만 씁니다.
@@ -89,7 +99,7 @@ http://localhost:8787 을 엽니다. 서버 시험은 다른 창에서 `npm test
 
 ## 시험판에서 다르게 둔 것
 
-- GPS와 스톱워치 측정, 순위는 아직 없습니다.
+- GPS 측정은 아직 없습니다.
 - 신고가 3번 쌓인 방은 목록에서 자동으로 숨깁니다. 다시 보이게 하는 운영자 화면은 아직 없습니다.
 - `wrangler.jsonc`의 `NOINDEX`가 1이라 검색에 나오지 않습니다.
 - 가입 전에는 휴대폰 브라우저에 저장한 무작위 값으로 같은 사람인지 구분합니다.

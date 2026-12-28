@@ -23,10 +23,10 @@ const rec = (o = {}) => ({ id: uuid(), amount: 60, nick: '손님', note: '', day
 
 test('닉네임과 대표 사진을 바꾸면 들어간 방에 바로 바뀌고, 숨은 위치정보는 지워진다', async () => {
   const p = await new P().login('민지'), r = await open(p); await p.call(r + '/records', 'POST', rec());
-  assert.equal((await p.call('/api/me', 'POST', { nick: '새이름', face: '🐰' })).user.face, 'e:🐰'); let v = await new P().call(r); assert.equal(v.room.records[0].nick, '새이름'); assert.equal(v.room.records[0].face, 'e:🐰'); assert.equal(v.room.host, '새이름');
+  assert.equal((await p.call('/api/me', 'POST', { nick: '새이름', face: '🐰' })).user.face, 'e:🐰'); let v = await new P().call(r); assert.equal(v.room.ranks[0].nick, '새이름'); assert.equal(v.room.ranks[0].face, 'e:🐰'); assert.equal(v.room.host, '새이름');
   assert.equal((await p.call('/api/me', 'POST', { nick: '새이름', face: '<b>' })).s, 400);
   const a = (await p.call('/api/me/face', 'POST', face)).user.face.slice(2), g = await get('face', a), b = Buffer.from(await g.arrayBuffer()); assert.equal(g.status, 200); assert.equal(g.headers.get('content-type'), 'image/jpeg'); assert.ok(face.includes('SECRETGPS')); assert.ok(!b.includes('SECRETGPS')); assert.ok(b.length > 200);
-  assert.equal((await new P().call(r)).room.records[0].face, 'p:' + a); await p.call('/api/me', 'POST', { nick: '새이름' }); assert.equal((await get('face', a)).status, 200);
+  assert.equal((await new P().call(r)).room.ranks[0].face, 'p:' + a); await p.call('/api/me', 'POST', { nick: '새이름' }); assert.equal((await get('face', a)).status, 200);
   await p.call('/api/me', 'POST', { nick: '새이름', face: '' }); assert.equal((await get('face', a)).status, 404); assert.equal((await new P().call('/api/me/face', 'POST', face)).s, 401);
 });
 test('방 설명 100자와 사진 3장, 방장만 고친다', async () => {
@@ -52,7 +52,7 @@ test('같이할래요 방의 게시판은 참여한 사람만 보고, 실시간 
   const j = await m.call(r + '/join', 'POST'); assert.equal(j.room.pub.cap, 10000); assert.equal((await m.call(r + '/posts')).posts[0].text, '비밀글'); const k = (await m.call(r)).live;
   const ws = async (q) => { const w = new WebSocket(B.replace('http', 'ws') + r + '/live' + q), got = []; w.onmessage = (e) => got.push(JSON.parse(e.data)); await new Promise((x) => { w.onopen = x; }); return [w, got]; };
   const [a, ga] = await ws('?k=' + k), [b, gb] = await ws('?k=1.' + '0'.repeat(32)); await h.call(r + '/records', 'POST', rec({ note: '속마음' })); await new Promise((x) => setTimeout(x, 300));
-  assert.equal(ga.at(-1).records[0].note, '속마음'); assert.equal(gb.at(-1).locked, true); assert.ok(!JSON.stringify(gb).includes('속마음'));
+  assert.equal(ga.at(-1).ranks[0].note, '속마음'); assert.equal(gb.at(-1).locked, true); assert.ok(!JSON.stringify(gb).includes('속마음'));
   await m.call(r + '/exit', 'POST'); await new Promise((x) => setTimeout(x, 300)); assert.ok(a.readyState >= 2); await h.call(r + '/records', 'POST', rec({ note: '나간뒤' })); await new Promise((x) => setTimeout(x, 300)); assert.ok(!JSON.stringify(ga).includes('나간뒤')); const [c, gc] = await ws('?k=' + k); await new Promise((x) => setTimeout(x, 200)); assert.equal(gc[0].locked, true); b.close(); c.close();
 });
 test('단위 직접 입력', async () => { await new Promise((x) => setTimeout(x, 61000));

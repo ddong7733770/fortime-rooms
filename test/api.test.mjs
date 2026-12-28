@@ -42,7 +42,7 @@ test('남의 기록은 못 지우고 방장은 지울 수 있다', async () => {
 });
 test('응원은 한 사람이 한 번', async () => {
   const id = await make(), a = rec(), dev = uuid(); await call(`/${id}/records`, 'POST', uuid(), a);
-  await call(`/${id}/records/${a.id}/cheer`, 'POST', dev); const r = await call(`/${id}/records/${a.id}/cheer`, 'POST', dev); assert.equal(r.room.records[0].cheers, 1);
+  await call(`/${id}/records/${a.id}/cheer`, 'POST', dev); const r = await call(`/${id}/records/${a.id}/cheer`, 'POST', dev); assert.equal(r.room.ranks[0].cheers, 1);
 });
 test('카카오톡 카드가 진행률에 맞춰 바뀌고 글이 안전하게 들어간다', async () => {
   const id = await make({ name: '"><b>방' }); const page = async () => (await fetch(`${B}/r/${id}`)).text();

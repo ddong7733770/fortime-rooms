@@ -12,20 +12,20 @@ class P {
   static n = Date.now() % 1e9 * 100;
 }
 let n = 0; const mark = 'q' + (Date.now() % 1e7);
-const open = async (p, o = {}) => { if (++n % 9 === 0) await zz(61000); const r = await p.call('/api/rooms', 'POST', { topic: '독서', unit: 'hour', name: '독서 ' + mark, nick: '방장', about: '출근 전에 조용히 읽어요', goal: 3000, endDay: day(20), pub: { cap: 5 }, ...o }); assert.equal(r.s, 201, r.error); return '/api/rooms/' + r.id; };
+const open = async (p, o = {}) => { if (++n % 9 === 0) await zz(61000); const r = await p.call('/api/rooms', 'POST', { topic: '독서', unit: 'count', word: '쪽', dayMax: 720, name: '독서 ' + mark, nick: '방장', about: '출근 전에 조용히 읽어요', goal: 3000, endDay: day(20), pub: { cap: 5 }, ...o }); assert.equal(r.s, 201, r.error); return '/api/rooms/' + r.id; };
 const find = (q = {}) => new P().call('/api/find?' + new URLSearchParams({ q: mark, ...q }));
 const rec = (o = {}) => ({ id: uuid(), amount: 60, nick: '민지', note: '비밀 한마디', day: day(), ...o });
 
 test('가입한 사람만 열고 참여하며, 참여 전에는 기록이 보이지 않는다', async () => {
   const h = await new P().login('방장'), g = new P(), m = await new P().login('민지');
-  assert.equal((await g.call('/api/rooms', 'POST', { topic: '독서', unit: 'hour', name: '독서', nick: '손님', goal: 3000, endDay: day(9), pub: { cap: 5 } })).s, 401);
+  assert.equal((await g.call('/api/rooms', 'POST', { topic: '독서', unit: 'count', word: '쪽', dayMax: 720, name: '독서', nick: '손님', goal: 3000, endDay: day(9), pub: { cap: 5 } })).s, 401);
   const r = await open(h); await h.call(r + '/records', 'POST', rec());
   for (const p of [g, m]) { const v = await p.call(r); assert.equal(v.room.locked, true); assert.equal(JSON.stringify(v).includes('비밀'), false); assert.equal(v.room.total, 60); }
   const ws = new WebSocket(B.replace('http', 'ws') + r + '/live'), got = []; ws.onmessage = (e) => got.push(e.data); await new Promise((x) => { ws.onopen = x; });
   assert.equal((await g.call(r + '/records', 'POST', rec())).s, 401); assert.equal((await m.call(r + '/records', 'POST', rec())).s, 403);
-  const id = (await h.call(r)).room.records[0].id; assert.equal((await g.call(`${r}/records/${id}/cheer`, 'POST')).s, 401);
+  const id = (await h.call(r)).room.ranks[0].id; assert.equal((await g.call(`${r}/records/${id}/cheer`, 'POST')).s, 401);
   assert.equal((await g.call(r + '/join', 'POST')).s, 401);
-  const j = await m.call(r + '/join', 'POST'); assert.equal(j.s, 200); assert.equal(j.room.pub.people, 2); assert.equal(j.room.records.length, 1);
+  const j = await m.call(r + '/join', 'POST'); assert.equal(j.s, 200); assert.equal(j.room.pub.people, 2); assert.equal(j.room.ranks.length, 1);
   assert.equal((await m.call(r + '/records', 'POST', rec())).room.total, 120);
   await zz(200); assert.ok(got.length > 1); assert.equal(got.join().includes('비밀'), false); ws.close();
   assert.equal(JSON.stringify(await find()).includes('비밀'), false);
@@ -37,7 +37,7 @@ test('여럿이 한꺼번에 눌러도 정원을 넘지 않고, 차면 목록에
   await zz(300); assert.equal((await find({ topic: '공부' })).count, 0);
   const k = js.findIndex((j) => j.s === 200), a = rec(); await ps[k].call(r + '/records', 'POST', a);
   assert.equal((await h.call(r + '/exit', 'POST')).s, 409); assert.equal((await ps[k].call(r + '/exit', 'POST')).s, 200);
-  const v = await h.call(r); assert.equal(v.room.total, 60); assert.equal(v.room.records[0].nick, '나간 사람'); assert.equal(v.room.records[0].note, ''); assert.equal((await ps[k].call(r)).room.locked, true);
+  const v = await h.call(r); assert.equal(v.room.total, 60); assert.equal(v.room.ranks.length, 0); assert.equal((await ps[k].call(r)).room.locked, true);
   assert.equal((await ps[k].call('/api/me')).user.rooms.length, 0);
   await zz(300); assert.equal((await find({ topic: '공부', left: 'few' })).rooms[0].people, 4);
 });
@@ -65,6 +65,6 @@ test('링크 방을 공개로 바꾸면 하루 먼저 알리고, 혼자인 방�
   await zz(200); assert.equal((await find({ topic: '걷기' })).count, 0); assert.equal((await h.call(r + '/recruit', 'POST', { on: false })).room.pub, null);
   const s = await open(h, { pub: undefined, name: '혼자 ' + mark, topic: '걷기', unit: 'km', goal: 9000 }); assert.equal((await h.call(s + '/recruit', 'POST', { cap: 5, intro: '' })).room.pub.live, true); await zz(200); assert.equal((await find({ topic: '걷기' })).count, 1);
   for (let i = 0; i < 4; i++) await open(h, { name: `채움${i} ${mark}` });
-  assert.equal((await h.call('/api/rooms', 'POST', { topic: '독서', unit: 'hour', name: '여섯째', nick: '방장', goal: 3000, endDay: day(9), pub: { cap: 5 } })).s, 409);
+  assert.equal((await h.call('/api/rooms', 'POST', { topic: '독서', unit: 'count', word: '쪽', dayMax: 720, name: '여섯째', nick: '방장', goal: 3000, endDay: day(9), pub: { cap: 5 } })).s, 409);
   assert.equal((await h.call((await open(await new P().login('다른'))) + '/join', 'POST')).s, 409);
 });

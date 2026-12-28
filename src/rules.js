@@ -18,6 +18,9 @@ export const RULES = {
   roomPhotos: 1000, // 방 하나에 둘 수 있는 게시판 사진
   photoBytes: 500000,
   wordMax: 6,
+  checks: [15, 30, 45, 60], checkDefault: 30, graceMinutes: 5, // 타이머 중간 체크 간격(분)과 기다리는 시간
+  leaseSeconds: 100, // 공부 타이머: 이만큼 소식이 없으면 다른 곳으로 간 것으로 보고 멈춤
+  ranks: 30, // 순위에 보여 주는 사람 수. 내 순위는 따로 붙입니다
   nameMax: 20, nickMax: 10, noteMax: 30,
 };
 // 저장은 항상 정수로 합니다. 거리는 m, 시간은 분, 횟수는 그대로.
@@ -90,6 +93,7 @@ export function checkRoom(b, now) {
   }
   const about = cleanText(b.about ?? '', RULES.aboutMax, '방 설명', false);
   const spec = { name, host, topic, about, unit: b.unit, word, goal, dayMax, endDay: b.endDay };
+  if (b.unit === 'hour') spec.check = RULES.checks.includes(b.check) ? b.check : RULES.checkDefault;
   // 건강 앱으로 잴 수 있는 방만 '건강 앱 기록만'을 고를 수 있습니다
   return { ...spec, only: b.only === true && metricOf(spec) !== null };
 }

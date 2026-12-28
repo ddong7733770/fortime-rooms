@@ -38,7 +38,7 @@ test('건강 앱: 다시 보내도 더하지 않고 바꾸며, 연결한 날 전
   assert.equal((await send([{ day: day(), amount: 5 }])).s, 409);
   assert.equal((await p.call(r + '/link', 'POST', { on: true })).me.linked, true);
   assert.equal((await send([{ day: day(), amount: 3000 }, { day: day(-1), amount: 9000 }, { day: day(1), amount: 9000 }])).room.total, 3000);
-  const v = await send([{ day: day(), amount: 5200 }]); assert.equal(v.room.total, 5200); assert.equal(v.room.records.length, 1); assert.equal(v.room.records[0].src, 'health');
+  const v = await send([{ day: day(), amount: 5200 }]); assert.equal(v.room.total, 5200); assert.equal(v.room.ranks.length, 1); assert.equal(v.room.ranks[0].src, 'health');
   assert.equal((await send([{ day: day(), amount: 5200 }])).room.total, 5200); assert.equal((await send([{ day: day(), amount: 4000 }])).room.total, 4000);
   assert.equal((await send([{ day: day(), amount: 999999 }])).room.total, 100000 - 0); await send([{ day: day(), amount: 4000 }]);
   assert.equal((await p.call(r + '/records', 'POST', rec())).s, 409);
@@ -57,7 +57,7 @@ test('건강 앱 기록만 받는 방, 연결할 수 없는 방', async () => {
 });
 test('방장이 건강 기록을 지우면 연결도 꺼져 다시 생기지 않는다', async () => {
   const h = new Person(), p = new Person(), r = await room(h); await p.login(run + 6, '시우'); await p.call(r + '/link', 'POST', { on: true }); const v = await p.call(r + '/health', 'POST', { days: [{ day: day(), amount: 7000 }] });
-  assert.equal((await h.call(r + '/records/' + encodeURIComponent(v.room.records[0].id), 'DELETE')).room.total, 0); assert.equal((await p.call(r + '/health', 'POST', { days: [{ day: day(), amount: 7000 }] })).s, 409);
+  assert.equal((await h.call(r + '/records/' + encodeURIComponent(v.room.ranks[0].id), 'DELETE')).room.total, 0); assert.equal((await p.call(r + '/health', 'POST', { days: [{ day: day(), amount: 7000 }] })).s, 409);
 });
 test('탈퇴하면 이름과 한마디가 지워지고 합계는 남는다. 다른 계정으로는 탈퇴되지 않는다', async () => {
   const p = new Person(); await p.login(run + 7, '태오'); const r = await room(p); await p.call(r + '/records', 'POST', rec({ nick: '태오' }));
@@ -87,7 +87,7 @@ test('아이폰 단축어: 기기끼리 겹쳐 세지 않고, 손으로 적은 �
   assert.match((await send({ code, amount: '', day: '', from: '' })).t, /아직/);
   assert.equal((await send({ code, amount: '1\n2', day: t, from: 'a\nb' })).s, 400);
   assert.equal((await send({ code: code.slice(0, -2) + 'AA', amount: '1', day: t, from: 'a' })).s, 401);
-  const v = await p.call(r); assert.equal(v.room.total, 1800); assert.equal(v.room.records[0].src, 'short');
+  const v = await p.call(r); assert.equal(v.room.total, 1800); assert.equal(v.room.ranks[0].src, 'short');
   const w = await room(p, { topic: '걷기' }), k = (await p.call(w + '/shortcut', 'POST', {})).code;
   assert.match((await send({ code: k, amount: '1.25\n0.5', day: `${t}\n${t}`, from: 'i\ni' })).t, /1\.75km 보탰어요/);
   const r2 = await room(p, steps), c2 = (await p.call(r2 + '/shortcut', 'POST', {})).code;

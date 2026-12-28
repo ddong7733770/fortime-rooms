@@ -9,5 +9,5 @@ with sync_playwright() as p:
     g.click('text=걷기'); expect(g.locator('#goal')).to_have_value('100000'); expect(g.locator('text=건강 앱 기록만')).to_have_count(0) if False else expect(g.locator('button:has-text("건강 앱 기록만")')).to_be_hidden(); g.fill('#name','하루 만 걸음'); g.click('text=방 열기'); g.wait_for_selector('dialog[open]'); url=g.url; g.click('text=방 먼저 볼게요'); expect(g.locator('.health')).to_have_count(0); shot('P1-room')
     g.goto(url.replace('/r/','/connect/')); g.click('text=연결 코드 받기'); g.wait_for_selector('.copy'); code=g.locator('.copy code').nth(1).inner_text()
     r=urllib.request.urlopen(urllib.request.Request(B+'/api/in',json.dumps({'code':code,'amount':'3200','day':time.strftime('%Y-%m-%d',time.gmtime(time.time()+32400)),'from':'iPhone'}).encode(),{'content-type':'application/json'})).read().decode(); print(r)
-    g.click('text=방으로 돌아가기'); g.wait_for_url(url); expect(g.locator('.rows .tag')).to_have_text('단축어'); g.click('text=단축어 설정 보기'); expect(g.locator('.cta')).to_have_text('새 연결 코드 받기'); b.close()
+    g.click('text=방으로 돌아가기'); g.wait_for_url(url); expect(g.locator('.ranks .tag')).to_have_text('단축어'); g.click('text=단축어 설정 보기'); expect(g.locator('.cta')).to_have_text('새 연결 코드 받기'); b.close()
 print('화면 오류:',errs)

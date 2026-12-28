@@ -1,3 +1,4 @@
+import { fortune, stepFor } from '/today.js';
 const app = document.getElementById('app');
 const LEAF = 'M0 0C-10 -22 -52 -38 -52 -70C-52 -94 -34 -106 -18 -106C-8 -106 -2 -100 0 -92C2 -100 8 -106 18 -106C34 -106 52 -94 52 -70C52 -38 10 -22 0 0Z';
 /* 주제마다 추천하는 단위. 맨 앞이 기본값이고, 목록에 없으면 직접 적을 수 있습니다 */
@@ -15,7 +16,7 @@ const store = {
 const uuid = () => crypto.randomUUID ? crypto.randomUUID() : '10000000-1000-4000-8000-100000000000'.replace(/[018]/g, (c) => (c ^ (crypto.getRandomValues(new Uint8Array(1))[0] & (15 >> (c / 4)))).toString(16));
 const device = store.get('ft.device') || (() => { const v = uuid(); store.set('ft.device', v); return v; })();
 const myRooms = () => { try { const v = JSON.parse(store.get('ft.rooms')); return Array.isArray(v) ? v : []; } catch { return []; } };
-const keep = (r) => store.set('ft.rooms', JSON.stringify([{ id: r.id, name: r.name }, ...myRooms().filter((x) => x.id !== r.id)].slice(0, 20)));
+const keep = (r) => { store.set('ft.topic', r.topic); store.set('ft.rooms', JSON.stringify([{ id: r.id, name: r.name }, ...myRooms().filter((x) => x.id !== r.id)].slice(0, 20))); };
 
 /* 글자는 모두 textContent로 넣어 이용자가 쓴 글이 코드로 실행되지 않습니다 */
 function h(tag, props = {}, ...kids) {
@@ -68,8 +69,12 @@ const nice = (day) => `${+day.slice(5, 7)}월 ${+day.slice(8)}일`;
 /* 받침에 맞춰 을/를, 이/가를 고릅니다 */
 const tail = (w) => { const c = w.charCodeAt(w.length - 1) - 0xac00; return c >= 0 && c < 11172 ? c % 28 > 0 : false; };
 const obj = (w) => w + (tail(w) ? '을' : '를');
+/* 남은 날. 마감일 당일은 D-DAY */
+const dday = (r) => { if (r.phase === 'done') return '달성'; const n = Math.round((Date.parse(r.endDay) - Date.parse(kst(r.now))) / 86400000); return n < 0 || r.phase !== 'open' ? '마감' : n ? 'D-' + n : 'D-DAY'; };
 const share = (r) => { const p = r.goal ? r.total / r.goal : 0; return Math.min(1, p); };
 
+let skew = 0; // 서버 시계와 이 기기 시계의 차이
+const nowS = () => Date.now() + skew;
 let timer;
 function toast(m) { const t = document.getElementById('toast'); t.textContent = m; t.className = 'on'; clearTimeout(timer); timer = setTimeout(() => { t.className = ''; }, 2600); }
 const api = (path, method, body) => call('/api/rooms' + path, method, body);
@@ -77,7 +82,7 @@ async function call(path, method = 'GET', body) {
   let res; const raw = body instanceof Blob || body instanceof FormData;
   try { res = await fetch(path, { method, headers: { 'x-device': device, ...(body && !raw ? { 'content-type': 'application/json' } : {}) }, body: body && (raw ? body : JSON.stringify(body)) }); }
   catch { throw Object.assign(new Error('인터넷 연결을 확인해 주세요'), { status: 0 }); }
-  const data = await res.json().catch(() => ({}));
+  const data = await res.json().catch(() => ({})); if (data.room?.now) skew = data.room.now - Date.now();
   if (!res.ok) throw Object.assign(new Error(data.error || '잠시 문제가 생겼어요'), { status: res.status });
   return data;
 }
@@ -114,14 +119,17 @@ function aboutFields(roomId, text, photos) {
   const draw = () => slots.replaceChildren(...list.map((p, i) => h('div', { class: 'slot' }, h('img', { src: p.src, alt: `고른 사진 ${i + 1}` }), h('button', { type: 'button', 'aria-label': `사진 ${i + 1} 빼기`, onclick: () => { list = list.filter((x) => x !== p); draw(); } }, '×'))), ...(list.length < 3 ? [h('button', { type: 'button', class: 'plus', onclick: more }, '+ 사진', h('small', {}, `${list.length}/3`))] : []));
   const more = async () => { for (const f of (await pickFile(true)).slice(0, 3 - list.length)) { try { const b = await shrink(f, 1280, 480000); list.push({ blob: b, src: URL.createObjectURL(b) }); draw(); } catch (e) { toast(e.message); } } };
   draw();
-  return { box: h('div', {}, h('div', { class: 'between' }, h('label', { for: 'about' }, '방 설명 (선택)'), n), t, me.user?.ready ? slots : h('p', { class: 'soft tiny' }, me.login ? '사진은 카카오로 시작하면 3장까지 넣을 수 있어요' : ''), h('p', { class: 'soft tiny' }, '연락처나 만날 장소는 적을 수 없어요')),
+  return { box: h('div', {}, h('div', { class: 'between' }, h('label', { for: 'about' }, '방 설명 (선택)'), n), t, me.user?.ready ? slots : h('p', { class: 'soft tiny' }, me.login ? '사진은 가입하면 3장까지 넣을 수 있어요' : ''), h('p', { class: 'soft tiny' }, '연락처나 만날 장소는 적을 수 없어요')),
     text: () => t.value, keep: () => list.filter((p) => p.id).map((p) => p.id), async upload(id) { let d = null; for (const p of list.filter((x) => x.blob)) d = await api(`/${id}/photos`, 'POST', p.blob); return d; } };
 }
 const show = (...kids) => { app.className = ''; app.replaceChildren(...kids.filter(Boolean)); };
 const logo = () => h('a', { class: 'logo', href: '/' }, clover(24, ''), 'forTime');
 const top = (...right) => h('header', { class: 'top' }, logo(), ...right.filter(Boolean));
-const meButton = (next = '/') => (!me.login ? null : h('a', { class: 'text link', href: me.user?.ready ? '/me' : '/auth/kakao?next=' + encodeURIComponent(next), 'data-out': me.user?.ready ? null : true }, me.user?.ready ? [faceOf(me.user.face, me.user.nick, 32), h('span', { class: 'who' }, me.user.nick)] : '로그인'));
-const kakao = (next, label = '카카오로 시작하기') => h('a', { class: 'cta kakao', href: '/auth/kakao?next=' + encodeURIComponent(next), 'data-out': true }, label);
+const meButton = (next = '/') => (!me.login ? null : me.user?.ready ? h('a', { class: 'text link', href: '/me' }, faceOf(me.user.face, me.user.nick, 32), h('span', { class: 'who' }, me.user.nick)) : h('button', { class: 'text', 'data-key': 'login', onclick: () => loginBox(next) }, '로그인'));
+/* 가입 방법. 키가 준비된 것만 보입니다. 구글은 앱 안의 화면에서 로그인을 막아, 카카오톡 안에서는 바깥 브라우저로 엽니다 */
+const WAY = { google: 'Google로 시작하기', kakao: '카카오로 시작하기', naver: '네이버로 시작하기' }, TALK = /KAKAOTALK/i.test(navigator.userAgent);
+const joins = (next) => h('div', { class: 'joins' }, (me.ways || []).filter((w) => w !== 'google' || !HEALTH).map((w) => { const to = `/auth/${w}?next=${encodeURIComponent(next)}`; return h('a', { class: 'cta ' + w, href: w === 'google' && TALK ? 'kakaotalk://web/openExternal?url=' + encodeURIComponent(location.origin + to) : to, 'data-out': true }, WAY[w]); }));
+function loginBox(next) { const d = h('dialog', { 'aria-labelledby': 'lt', onclose: () => d.remove() }, h('h2', { id: 'lt' }, '시작하기'), h('p', { class: 'soft small' }, '내 기록을 남기고 어느 기기에서나 이어서 할 수 있어요'), h('br'), joins(next), h('p', { class: 'mid' }, h('button', { class: 'text', onclick: () => d.close() }, '닫기'))); document.body.append(d); d.showModal(); }
 const go = (path, replace) => { history[replace ? 'replaceState' : 'pushState'](null, '', path); route(); };
 document.addEventListener('click', (e) => {
   const a = e.target.closest('a[href^="/"]');
@@ -132,11 +140,22 @@ document.addEventListener('click', (e) => {
 function home() {
   document.title = 'forTime';
   const own = me.user?.ready ? me.user.rooms : [], mine = [...own, ...myRooms().filter((x) => !own.some((y) => y.id === x.id))].slice(0, 20);
-  show(top(meButton()),
-    h('div', { class: 'pad mid', style: null }, h('h1', {}, '혼자는 1분,', h('br'), '모이면 100시간'), h('p', { class: 'soft' }, '목표를 정하고 링크로 불러 함께 채워요')),
-    h('div', { class: 'pad' }, h('br'), clover(240, '모두 채워진 네잎클로버')),
+  const hero = [h('div', { class: 'pad mid' }, h('h1', {}, '혼자는 1분,', h('br'), '모이면 100시간'), h('p', { class: 'soft' }, '목표를 정하고 링크로 불러 함께 채워요')), h('div', { class: 'pad' }, h('br'), clover(mine.length ? 150 : 220, '모두 채워진 네잎클로버'))];
+  show(top(meButton()), ...(mine.length ? [todayCard(mine[0]), ...hero] : [...hero, todayCard()]),
     mine.length ? h('section', { class: 'pad' }, h('br'), h('h2', {}, '최근에 들어간 방'), h('ul', { class: 'my' }, mine.map((r) => h('li', {}, h('a', { href: '/r/' + r.id }, h('span', {}, r.name), h('span', { class: 'soft small' }, '들어가기')))))) : null,
     h('div', { class: 'foot' }, h('a', { class: 'cta', href: '/new' }, '방 만들기'), h('a', { class: 'cta line next', href: '/find' }, '같이할래요 둘러보기'), h('p', { class: 'soft tiny' }, '가입하지 않아도 바로 열 수 있어요'), h('p', {}, h('a', { class: 'soft tiny', href: '/privacy' }, '개인정보 안내'))));
+}
+
+/* 오늘의 카드: 운세 세 문장과 작은 행동 하나. 생일은 이 기기에만 둡니다 */
+function todayCard(last) {
+  const box = h('section', { class: 'pad' }), day = kst(Date.now());
+  const draw = () => {
+    const birth = store.get('ft.birth') || '';
+    const input = h('input', { type: 'date', min: '1920-01-01', max: day, value: birth, 'aria-label': '생일', onchange: () => { if (!input.value || input.validity.valid) { store.set('ft.birth', input.value); draw(); } } });
+    box.replaceChildren(h('div', { class: 'today' }, h('div', { class: 'between' }, h('h2', {}, birth ? '오늘의 내 운세' : '오늘의 운세'), h('span', { class: 'soft tiny' }, nice(day))), h('p', {}, fortune(day, birth).join(' ')), h('p', { class: 'one' }, h('b', {}, '오늘의 한 걸음 '), stepFor(store.get('ft.topic')) + '.'),
+      last ? h('a', { class: 'cta line', href: '/r/' + last.id }, `${last.name}에 보태기`) : null, h('details', {}, h('summary', {}, birth ? '생일 바꾸기' : '생일을 넣으면 내 운세로 볼 수 있어요'), input, h('p', { class: 'soft tiny' }, '생일은 이 기기에만 저장해요')), h('p', { class: 'soft tiny' }, '재미로 보는 운세예요')));
+  };
+  draw(); return box;
 }
 
 /* ---------- 방 만들기 ---------- */
@@ -153,14 +172,16 @@ function create() {
   const [endBox, end] = field('end', '언제까지 할까요?', { type: 'date', required: true, min: today, max: shift(today, 90), value: shift(today, 30) }, '오늘부터 최대 90일까지 정할 수 있어요');
   const [nickBox, nick] = field('nick', '내 닉네임', { maxlength: 10, required: true, value: me.user?.nick || store.get('ft.nick') || '' });
   let only = false, pub = store.get('ft.pub') === '1' && Boolean(me.user?.ready); store.set('ft.pub', '');
-  const modeBox = h('div', {}), whoBox = h('div', {}), part = pubFields(10), about = aboutFields('', '', []), gate = h('div', { class: 'note' }, h('p', {}, '같이할래요는 카카오로 시작한 뒤 열 수 있어요.'), h('br'), kakao('/new')); gate.querySelector('a').addEventListener('click', () => store.set('ft.pub', '1'));
+  const modeBox = h('div', {}), whoBox = h('div', {}), part = pubFields(10), about = aboutFields('', '', []), gate = h('div', { class: 'note' }, h('p', {}, '같이할래요는 가입한 뒤 열 수 있어요.'), h('br'), joins('/new')); gate.addEventListener('click', () => store.set('ft.pub', '1'));
   const who = () => {
-    whoBox.replaceChildren(h('h2', {}, '누구와 함께할까요?'), h('div', { class: 'picks' }, [[false, '주변에 공유하기', '링크를 받은 사람만 들어와요.'], [true, '같이할래요', '함께 할 인원을 모집해요. 누구나 찾아서 들어올 수 있어요.']].map(([v, t, d]) => h('button', { type: 'button', 'aria-pressed': String(pub === v), onclick: () => { pub = v; who(); whoBox.querySelector('[aria-pressed=true]').focus(); } }, h('b', {}, t), h('span', {}, d)))), pub ? h('div', { class: 'under' }, me.user?.ready ? part.box : me.login ? gate : h('p', { class: 'note' }, '지금은 카카오 로그인이 꺼져 있어 열 수 없어요.')) : '');
+    whoBox.replaceChildren(h('h2', {}, '누구와 함께할까요?'), h('div', { class: 'picks' }, [[false, '주변에 공유하기', '링크를 받은 사람만 들어와요.'], [true, '같이할래요', '함께 할 인원을 모집해요. 누구나 찾아서 들어올 수 있어요.']].map(([v, t, d]) => h('button', { type: 'button', 'aria-pressed': String(pub === v), onclick: () => { pub = v; who(); whoBox.querySelector('[aria-pressed=true]').focus(); } }, h('b', {}, t), h('span', {}, d)))), pub ? h('div', { class: 'under' }, me.user?.ready ? part.box : me.login ? gate : h('p', { class: 'note' }, '지금은 로그인이 꺼져 있어 열 수 없어요.')) : '');
     btn.disabled = pub && !me.user?.ready;
   };
   const err = h('p', { class: 'err', role: 'alert' }), btn = h('button', { class: 'cta', type: 'submit' }, '방 열기');
   const canHealth = () => (!IPHONE || TRY()) && ((topic === '달리기' && unitWord() === 'km' && !IPHONE) || (topic === '걷기' && unitWord() === 'km') || ['걸음', '층'].includes(unitWord()));
+  let check = 30; const checkBox = h('div', {}), checks = () => { checkBox.hidden = unitNow() !== 'hour'; checkBox.replaceChildren(h('h2', {}, '몇 분마다 확인할까요?'), h('div', { class: 'chips' }, [15, 30, 45, 60].map((v) => h('button', { type: 'button', 'aria-pressed': String(check === v), onclick: () => { check = v; checks(); checkBox.querySelector('[aria-pressed=true]').focus(); } }, v + '분'))), h('p', { class: 'soft tiny' }, topic === '공부' ? '시간은 타이머로만 재요. 다른 앱이나 창으로 가면 멈추고, 확인에 5분 동안 답이 없어도 멈춰요.' : '시간은 타이머로만 재요. 다른 앱을 써도 이어지고, 확인에 5분 동안 답이 없으면 멈춰요.')); };
   const modes = () => {
+    checks();
     if (!canHealth()) only = false;
     modeBox.hidden = !canHealth();
     modeBox.replaceChildren(h('h2', {}, '어떤 기록을 받을까요?'), h('div', { class: 'chips' }, [[false, '직접 입력도 받기'], [true, '건강 앱 기록만']].map(([v, t]) => h('button', { type: 'button', 'aria-pressed': String(only === v), onclick: () => { only = v; modes(); modeBox.querySelector('[aria-pressed=true]').focus(); } }, t))), h('p', { class: 'soft tiny' }, only ? '갤럭시 시험 앱을 쓰는 사람만 보탤 수 있어요. 아이폰 앱은 준비 중이에요.' : '누구나 보탤 수 있어요. 건강 앱에서 온 기록에는 표시가 붙어요.'));
@@ -181,13 +202,13 @@ function create() {
   const form = h('form', { class: 'pad narrow', novalidate: true, onsubmit: async (e) => {
     e.preventDefault(); if (busy) return; err.textContent = '';
     const unit = unitNow(); if (unit === 'count' && !unitWord()) { err.textContent = '단위를 적어 주세요'; return own.focus(); }
-    const body = { topic, unit, word: unit === 'count' ? unitWord() : '', about: about.text(), name: name.value, nick: me.user?.ready ? me.user.nick : nick.value, only, pub: pub ? part.value() : undefined, goal: Math.round(Number(amount.value) * BASE[unit]), endDay: end.value, dayMax: unit === 'count' ? Number(cap.value) : undefined };
+    const body = { topic, unit, word: unit === 'count' ? unitWord() : '', about: about.text(), check, name: name.value, nick: me.user?.ready ? me.user.nick : nick.value, only, pub: pub ? part.value() : undefined, goal: Math.round(Number(amount.value) * BASE[unit]), endDay: end.value, dayMax: unit === 'count' ? Number(cap.value) : undefined };
     busy = btn.disabled = true;
     try { const r = await api('', 'POST', body); if (!me.user?.ready) store.set('ft.nick', nick.value.trim()); try { await about.upload(r.id); } catch (x) { toast('방은 열었지만 사진을 올리지 못했어요. ' + x.message); } store.set('ft.new', r.id); go('/r/' + r.id, true); scrollTo(0, 0); }
     catch (x) { err.textContent = x.message; busy = btn.disabled = false; }
   } },
   whoBox, h('div', {}, h('h2', {}, '무엇을 같이 채울까요?'), chips), nameBox,
-  h('div', {}, h('label', { for: 'goal' }, '얼마나 채울까요?'), h('div', { class: 'with' }, amount, word)), ownBox, capBox, endBox, about.box, modeBox, me.user?.ready ? null : nickBox, err, btn);
+  h('div', {}, h('label', { for: 'goal' }, '얼마나 채울까요?'), h('div', { class: 'with' }, amount, word)), ownBox, capBox, endBox, about.box, checkBox, modeBox, me.user?.ready ? null : nickBox, err, btn);
   who(); show(top(), h('div', { class: 'pad narrow' }, h('h1', {}, '방 만들기'), h('br')), form, h('br'));
 }
 
@@ -209,7 +230,7 @@ function find() {
     const any = seen.q.trim() || seen.topic || seen.left;
     list.replaceChildren(...(d.rooms.length ? [h('p', { class: 'soft small' }, `모집 중인 방 ${d.count}개`), h('ul', { class: 'found grid' }, d.rooms.map((r) => {
       const days = Math.round((Date.parse(r.endDay) - Date.parse(d.today)) / 86400000);
-      return h('li', {}, h('a', { href: '/r/' + r.id }, clover(52, '', r.pct / 100), h('div', {}, h('b', {}, r.name), r.intro ? h('p', { class: 'small' }, r.intro) : null, h('p', { class: 'soft tiny' }, `${r.topic}, ${r.pct}% 채움, ${days ? days + '일 뒤 마감' : '오늘 마감'}`)), h('span', { class: 'tag' }, `${(r.cap - r.people).toLocaleString('ko-KR')}자리`)));
+      return h('li', {}, h('a', { href: '/r/' + r.id }, clover(52, '', r.pct / 100), h('div', {}, h('b', {}, r.name), r.intro ? h('p', { class: 'small' }, r.intro) : null, h('p', { class: 'soft tiny' }, `${r.topic}, ${r.pct}% 채움, ${days ? 'D-' + days : 'D-DAY'}`)), h('span', { class: 'tag' }, `${(r.cap - r.people).toLocaleString('ko-KR')}자리`)));
     }))] : [h('div', { class: 'mid none' }, h('p', {}, any ? '맞는 방이 아직 없어요' : '아직 모집 중인 방이 없어요'), h('p', { class: 'soft small' }, '직접 열고 사람을 모아 볼까요?'))]));
   };
   const pick = () => { chips.replaceChildren(...['', ...Object.keys(TOPICS)].map((t) => h('button', { type: 'button', 'aria-pressed': String(seen.topic === t), onclick: () => { seen.topic = t; pick(); chips.querySelector('[aria-pressed=true]').focus(); load(); } }, t || '전체'))); };
@@ -224,19 +245,19 @@ function find() {
 function preview(r) {
   const left = Math.max(0, r.pub.cap - r.pub.people), s1 = (v) => say(v, r), can = r.phase === 'open' && left > 0;
   const join = async (e) => { e.target.disabled = true; try { current = await api(`/${r.id}/join`, 'POST'); keep(current.room); await whoami(); paint(); connect(r.id); toast('함께하게 됐어요. 첫 기록을 보태 보세요'); } catch (x) { toast(x.message); room(r.id); } };
-  const report = () => { if (!me.user?.ready) return toast('카카오로 시작하면 신고할 수 있어요');
+  const report = () => { if (!me.user?.ready) return me.login ? loginBox('/r/' + r.id) : toast('지금은 로그인이 꺼져 있어요');
     const d = h('dialog', { 'aria-labelledby': 'pt', onclose: () => d.remove() }, h('h2', { id: 'pt' }, '이 방을 신고할까요?'), h('p', { class: 'soft' }, '연락처나 만날 장소를 적었거나 불쾌한 내용이 있는 방을 알려 주세요. 신고가 쌓이면 목록에서 숨겨요.'), h('br'), h('button', { class: 'cta', onclick: async () => { d.close(); try { await api(`/${r.id}/report`, 'POST'); toast('신고했어요. 알려 주셔서 고마워요'); } catch (x) { toast(x.message); } } }, '신고하기'), h('p', { class: 'mid' }, h('button', { class: 'text', onclick: () => d.close() }, '닫기'))); document.body.append(d); d.showModal(); };
   const row = (k, v) => h('div', {}, h('dt', {}, k), h('dd', {}, v));
   show(top(h('span', { class: 'gap' }), me.user?.ready ? null : meButton('/r/' + r.id), h('button', { class: 'text', onclick: () => invite(r, r.name + ', 같이할래요') }, '공유')),
     h('div', { class: 'pad mid' }, h('p', { class: 'soft small' }, '같이할래요'), h('h1', {}, r.name), r.about ? h('p', { class: 'about' }, r.about) : null, thumbs(r)),
     h('div', { class: 'pad' }, h('br'), clover(180, `네잎클로버가 ${Math.floor(share(r) * 100)}퍼센트 채워진 모습`, share(r))), h('div', { class: 'pad mid' }, total(r)),
-    h('dl', { class: 'pad facts narrow' }, row('남은 자리', left ? `${left.toLocaleString('ko-KR')}자리 (${r.pub.cap.toLocaleString('ko-KR')}명 중 ${r.pub.people.toLocaleString('ko-KR')}명 참여)` : '없음'), row('마감', nice(r.endDay)), row('방장', r.host), row('기록', r.only ? '건강 앱 기록만 받아요' : '직접 적어서 보태요'), row('하루 최대', s1(r.dayMax))),
-    h('div', { class: 'foot' }, !can ? h('a', { class: 'cta', href: '/find' }, '다른 방 찾기') : me.user?.ready ? h('button', { class: 'cta', onclick: join }, '함께하기') : me.login ? kakao('/r/' + r.id, '카카오로 시작하고 함께하기') : h('p', { class: 'note' }, '지금은 카카오 로그인이 꺼져 있어 참여할 수 없어요.'),
-      h('p', { class: 'soft tiny' }, can ? '기록과 한마디는 함께하면 볼 수 있어요' : r.phase === 'open' ? '자리가 다 찼어요' : '모집이 끝난 방이에요'), h('p', {}, h('button', { class: 'text soft tiny', onclick: report }, '이 방 신고하기'))));
+    h('dl', { class: 'pad facts narrow' }, row('남은 자리', left ? `${left.toLocaleString('ko-KR')}자리 (${r.pub.cap.toLocaleString('ko-KR')}명 중 ${r.pub.people.toLocaleString('ko-KR')}명 참여)` : '없음'), row('마감', `${nice(r.endDay)} (${dday(r)})`), row('방장', r.host), row('기록', r.unit === 'hour' ? `타이머로 재요. ${r.check}분마다 확인해요` : r.only ? '건강 앱 기록만 받아요' : '직접 적어서 보태요'), row('하루 최대', s1(r.dayMax))),
+    h('div', { class: 'foot' }, !can ? h('a', { class: 'cta', href: '/find' }, '다른 방 찾기') : me.user?.ready ? h('button', { class: 'cta', onclick: join }, '함께하기') : me.login ? h('button', { class: 'cta', onclick: () => loginBox('/r/' + r.id) }, '가입하고 함께하기') : h('p', { class: 'note' }, '지금은 로그인이 꺼져 있어 참여할 수 없어요.'),
+      h('p', { class: 'soft tiny' }, can ? '순위와 게시판은 함께하면 볼 수 있어요' : r.phase === 'open' ? '자리가 다 찼어요' : '모집이 끝난 방이에요'), h('p', {}, h('button', { class: 'text soft tiny', onclick: report }, '이 방 신고하기'))));
 }
 /* 방장의 모집 관리 */
 async function manage(r) {
-  if (!me.user?.ready) { location.href = '/auth/kakao?next=' + encodeURIComponent('/r/' + r.id); return; }
+  if (!me.user?.ready) return loginBox('/r/' + r.id);
   const on = Boolean(r.pub?.on), f = pubFields(r.pub?.cap || Math.max(10, r.people)), err = h('p', { class: 'err', role: 'alert' }), crew = h('div', {});
   const send = async (body, msg) => { err.textContent = ''; try { take(await api(`/${r.id}/recruit`, 'POST', body)); await whoami(); d.close(); toast(msg); } catch (x) { err.textContent = x.message; } };
   const save = () => send(f.value(), on ? '바꿨어요' : r.people > 1 || (r.pub && !r.pub.live) ? '모집을 시작해요' : '같이할래요에 올렸어요');
@@ -257,7 +278,7 @@ function describe(r) {
   const d = h('dialog', { 'aria-labelledby': 'dt', onclose: () => d.remove() }, h('div', { class: 'step' }, h('h2', { id: 'dt' }, '방 설명'), h('button', { class: 'text plain', onclick: () => d.close() }, '닫기')), f.box, err, h('br'), btn); document.body.append(d); d.showModal();
 }
 /* ---------- 게시판 ---------- */
-let side = 'log';
+let side = 'rank';
 const board = {
   el: h('div', { class: 'board' }), id: '', count: -1, rows: [], more: false, turn: 0,
   open(r) { if (this.id !== r.id) { this.id = r.id; this.count = -1; this.rows = []; this.el.replaceChildren(h('p', { class: 'soft mid' }, h('br'), '글을 불러오고 있어요')); } if (this.count !== r.posts) { this.count = r.posts; this.load(); } },
@@ -267,7 +288,7 @@ const board = {
   },
   draw(now) {
     const id = this.id, when = (at) => { const m = Math.floor((now - at) / 60000); return m < 1 ? '방금' : m < 60 ? m + '분 전' : m < 1440 ? Math.floor(m / 60) + '시간 전' : nice(kst(at)); };
-    const open = current?.room.phase !== 'closed', add = !open ? null : me.user?.ready ? h('button', { class: 'cta line', 'data-key': 'write', onclick: () => write(id) }, '글쓰기') : me.login ? h('p', { class: 'note mid' }, h('a', { href: '/auth/kakao?next=' + encodeURIComponent('/r/' + id), 'data-out': true }, '카카오로 시작'), '하면 글을 쓸 수 있어요') : null;
+    const open = current?.room.phase !== 'closed', add = !open ? null : me.user?.ready ? h('button', { class: 'cta line', 'data-key': 'write', onclick: () => write(id) }, '글쓰기') : me.login ? h('button', { class: 'cta line', onclick: () => loginBox('/r/' + id) }, '가입하고 글쓰기') : null;
     this.el.replaceChildren(add || '', this.rows.length ? h('ul', { class: 'posts' }, this.rows.map((p) => h('li', {}, faceOf(p.face, p.nick), h('div', { class: 'body' }, h('div', {}, h('b', {}, p.nick), ' ', h('span', { class: 'soft tiny' }, when(p.at))), p.text ? h('p', {}, p.text) : null, p.photo ? h('button', { class: 'shot', 'aria-label': `${p.nick}님이 올린 사진 크게 보기`, onclick: () => view(`/p/${id}/${p.photo}`, `${p.nick}님이 올린 사진`) }, h('img', { src: `/p/${id}/${p.photo}`, alt: '', loading: 'lazy' })) : null),
       h('div', { class: 'acts' }, p.can ? h('button', { class: 'del', 'aria-label': `${p.nick}님 글 지우기`, onclick: () => ask('이 글을 지울까요?', '되돌릴 수 없어요.', '지우기', async () => { take(await api(`/${id}/posts/${p.id}`, 'DELETE')); }) }, '지우기') : me.user?.ready ? h('button', { class: 'del', 'aria-label': `${p.nick}님 글 신고하기`, onclick: () => ask('이 글을 신고할까요?', '신고가 쌓이면 보이지 않게 해요.', '신고하기', async () => { await api(`/${id}/posts/${p.id}/report`, 'POST'); toast('신고했어요. 알려 주셔서 고마워요'); }) }, '신고') : null)))) : h('p', { class: 'soft mid' }, h('br'), '아직 글이 없어요. 첫 인사를 남겨 보세요.'), this.more ? h('button', { class: 'cta line', onclick: () => this.load(this.rows.at(-1).id) }, '이전 글 더 보기') : '');
   },
@@ -300,8 +321,9 @@ function exit(r) {
 /* ---------- 방 ---------- */
 let live = null, current = null;
 function leave() { if (!live) return; const l = live; live = null; clearTimeout(l.retry); clearInterval(l.poll); clearTimeout(l.soon); l.ws?.close(); }
+const quit = () => { leave(); clock.stop(); current = null; };
 async function room(id) {
-  leave(); current = null; side = 'log';
+  quit(); side = 'rank'; shown = null;
   show(top(), h('p', { class: 'pad soft', role: 'status' }, '방을 불러오고 있어요'));
   let data;
   try { data = await api('/' + id); } catch (e) {
@@ -336,7 +358,11 @@ function take(data) {
   if (data.room.now < current.room.now) { if (!('me' in data) || data.room.locked !== current.room.locked) return; data = { ...data, room: current.room }; }
   const before = JSON.stringify({ ...current.room, now: 0 });
   current = { room: data.room, me: 'me' in data ? data.me : current.me, live: data.live || current.live };
-  if (!document.querySelector('[data-after]') && ('me' in data || before !== JSON.stringify({ ...data.room, now: 0 }))) paint();
+  if (!document.querySelector('[data-after]')) {
+    // 순위가 움직이는 동안 온 다른 사람 소식은 움직임이 끝난 뒤에 그립니다
+    clearTimeout(rank.wait); if ('me' in data) paint(); else if (before !== JSON.stringify({ ...data.room, now: 0 }) || rank.late) { const left = rank.busy - performance.now(); if (left > 0) { rank.late = true; rank.wait = setTimeout(() => { if (current) paint(); }, left); } else paint(); }
+  }
+  clock.sync();
 }
 function opened(r) {
   const d = h('dialog', { 'aria-labelledby': 'ot', onclose: () => d.remove() },
@@ -352,46 +378,148 @@ function paint() {
   if (r.phase === 'closed') return result(r);
   if (r.locked) return preview(r);
   const done = r.phase === 'done', open = r.phase === 'open';
-  const focus = document.activeElement?.dataset?.key;
-  const rows = r.records.map((x) => {
-    const own = my && x.member === my.id, auto = x.src !== 'hand', can = auto ? my && my.id === r.hostId && !own : (own && r.now - x.at < 86400000) || (my && my.id === r.hostId);
-    const when = x.day === kst(r.now) ? '' : x.day === shift(kst(r.now), -1) ? '어제' : nice(x.day);
-    return h('li', {}, faceOf(x.face, x.nick), h('div', { class: 'body' }, h('div', {}, h('b', {}, x.nick), ' ' + s1(x.amount) + ' ', auto ? h('span', { class: 'tag' }, x.src === 'short' ? '단축어' : '건강 앱') : null, when ? h('span', { class: 'soft tiny' }, when) : null), x.note ? h('div', { class: 'soft tiny' }, x.note) : null),
-      h('div', { class: 'acts' }, can ? h('button', { class: 'del', 'data-key': 'd' + x.id, 'aria-label': `${x.nick}님의 ${s1(x.amount)} 기록 지우기`, onclick: () => remove(x) }, '지우기') : null,
-        h('button', { 'data-key': 'c' + x.id, 'aria-label': `${x.nick}님 응원하기, 지금 ${x.cheers}번`, onclick: () => act(`/${r.id}/records/${x.id}/cheer`, 'POST') }, '응원' + (x.cheers ? ' ' + x.cheers : ''))));
-  });
+  const focus = document.activeElement?.dataset?.key, was = shown?.id === r.id ? shown.total : r.total; shown = { id: r.id, total: r.total }; rank.late = false;
   const host = my && my.id === r.hostId, tab = (k, t) => h('button', { type: 'button', role: 'tab', 'data-key': 'tab' + k, 'aria-selected': String(side === k), onclick: () => { side = k; paint(); } }, t);
   if (side === 'board') board.open(r);
   show(top(h('span', { class: 'gap' }), h('button', { class: 'text', 'data-key': 'share', onclick: () => invite(r, open ? `지금 ${s1(r.total)}, 같이 채워요` : '함께 채웠어요') }, '공유'), meButton('/r/' + r.id)),
     h('div', { class: 'cols' }, h('div', { class: 'left' },
-    h('div', { class: 'pad mid' }, h('h1', {}, r.name), h('p', { class: 'soft small' }, `${r.host}님이 연 방, ${r.people ? r.people.toLocaleString('ko-KR') + '명 참여, ' : ''}${nice(r.endDay)}까지`), r.about ? h('p', { class: 'about' }, r.about) : null, thumbs(r), host && me.user?.ready ? h('button', { class: 'text soft tiny', 'data-key': 'about', onclick: () => describe(r) }, r.about || r.photos.length ? '방 설명 고치기' : '방 설명 적기') : null),
+    h('div', { class: 'pad mid' }, h('h1', {}, r.name), h('p', { class: 'when' }, h('b', { class: 'dday' }, dday(r)), h('span', {}, `${nice(r.startDay)}부터 ${nice(r.endDay)}까지`)), h('p', { class: 'soft small' }, `${r.host}님이 연 방${r.people ? `, ${r.people.toLocaleString('ko-KR')}명 참여` : ''}`), r.about ? h('p', { class: 'about' }, r.about) : null, thumbs(r), host && me.user?.ready ? h('button', { class: 'text soft tiny', 'data-key': 'about', onclick: () => describe(r) }, r.about || r.photos.length ? '방 설명 고치기' : '방 설명 적기') : null),
     h('div', { class: 'pad' }, h('br'), clover(236, `네잎클로버가 ${pct}퍼센트 채워진 모습`, share(r))),
     h('div', { class: 'pad mid' }, total(r),
       done ? h('p', {}, h('strong', {}, '목표를 달성했어요! '), r.total > r.goal ? `${s1(r.total - r.goal)} 더 채웠어요` : '')
         : !open ? h('p', {}, `마감까지 ${obj(s1(r.total))} 함께 채웠어요`)
         : r.total ? h('p', {}, r.today ? [h('strong', {}, '오늘 ' + s1(r.today)), ' 모였고, '] : '', `${s1(r.goal - r.total)} 남았어요`) : h('p', {}, '첫 기록을 기다리고 있어요'),
-      my?.mine ? h('p', { class: 'soft small' }, `나는 지금까지 ${s1(my.mine)} 보탰어요`) : null),
-    pubCard(r, my), healthCard(r, my)),
-    h('section', { class: 'pad right' }, h('div', { class: 'tabs', role: 'tablist' }, tab('log', '최근 기록'), tab('board', '게시판' + (r.posts ? ' ' + r.posts.toLocaleString('ko-KR') : ''))), side === 'board' ? board.el : rows.length ? h('ul', { class: 'rows' }, rows) : h('p', { class: 'soft mid' }, h('br'), '아직 기록이 없어요. 처음으로 보태 보세요.'))),
-    h('div', { class: 'foot' }, r.phase === 'ended' ? h('a', { class: 'cta', href: '/new' }, '새 방 만들기') : my?.linked ? h('button', { class: 'cta', 'data-key': 'add', onclick: () => sync(true) }, HEALTH ? '지금 건강 앱 확인하기' : '새로고침') : r.only ? h('p', { class: 'note' }, HEALTH ? '위에서 건강 앱 연결을 켜면 자동으로 보태져요' : TRY() && SHORT.includes(r.metric) ? '위에서 켜기를 누르면 아이폰 건강 기록이 자동으로 보태져요' : IPHONE ? ['이 방은 건강 앱 기록만 받아요. 아이폰 앱은 준비 중이라 아직 보탤 수 없어요. ', h('a', { href: '/new' }, '새 방 만들기')] : '이 방은 건강 앱 기록만 받아요. 갤럭시 시험 앱에서 연결할 수 있어요.') : h('button', { class: 'cta', 'data-key': 'add', onclick: add }, done ? '더 보태기' : '나도 보태기'),
-      h('p', { class: 'soft tiny' }, open ? (my?.linked ? '움직인 만큼 자동으로 더해지고 있어요' : r.only ? (me.user?.ready || (IPHONE && !(TRY() && SHORT.includes(r.metric))) ? '' : '카카오로 시작한 뒤 연결할 수 있어요') : me.user?.ready ? '보탠 기록은 내 계정에 남아요' : '가입하지 않아도 바로 할 수 있어요') : `방은 ${nice(r.closeDay)}에 닫히고 결과만 남아요`)));
-  if (my && my.id !== r.hostId) app.querySelector('.foot').before(h('p', { class: 'mid' }, h('button', { class: 'text soft tiny', 'data-key': 'exit', onclick: () => exit(r) }, '이 방에서 나가기')));
-  scrollTo(0, scroll);
+      my?.mine ? h('p', { class: 'soft small' }, `나는 ${my.rank}위, 누적 ${s1(my.mine)}`) : null)),
+    h('section', { class: 'pad right' }, h('div', { class: 'tabs', role: 'tablist' }, tab('rank', '순위'), tab('board', '게시판' + (r.posts ? ' ' + r.posts.toLocaleString('ko-KR') : ''))), side === 'board' ? board.el : r.ranks.length ? rank.el : h('p', { class: 'soft mid' }, h('br'), '아직 기록이 없어요. 처음으로 보태 보세요.'))),
+    h('div', { class: 'under-all' }, my && !me.user?.ready && me.login ? h('section', { class: 'pad' }, h('div', { class: 'note health' }, h('b', {}, '가입하면 이 기록이 내 것으로 남아요'), h('button', { class: 'text', onclick: () => loginBox('/r/' + r.id) }, '가입'))) : null, pubCard(r, my), healthCard(r, my), my && my.id !== r.hostId ? h('p', { class: 'mid' }, h('button', { class: 'text soft tiny', 'data-key': 'exit', onclick: () => exit(r) }, '이 방에서 나가기')) : null),
+    h('div', { class: 'foot' }, r.phase === 'ended' ? h('a', { class: 'cta', href: '/new' }, '새 방 만들기') : r.unit === 'hour' ? h('button', { class: 'cta', 'data-key': 'clock', onclick: () => (my?.timer?.run ? clock.open() : clock.begin()) }, my?.timer?.run ? '재는 중' : '타이머 시작') : my?.linked ? h('button', { class: 'cta', 'data-key': 'add', onclick: () => sync(true) }, HEALTH ? '지금 건강 앱 확인하기' : '새로고침') : r.only ? h('p', { class: 'note' }, HEALTH ? '위에서 건강 앱 연결을 켜면 자동으로 보태져요' : TRY() && SHORT.includes(r.metric) ? '위에서 켜기를 누르면 아이폰 건강 기록이 자동으로 보태져요' : IPHONE ? ['이 방은 건강 앱 기록만 받아요. 아이폰 앱은 준비 중이라 아직 보탤 수 없어요. ', h('a', { href: '/new' }, '새 방 만들기')] : ['이 방은 건강 앱 기록만 받아요. ', h('a', { href: '/galaxy' }, '갤럭시 시험 앱 받기')]) : h('button', { class: 'cta', 'data-key': 'add', onclick: add }, done ? '더 보태기' : '나도 보태기'),
+      h('p', { class: 'soft tiny' }, open ? (r.unit === 'hour' ? (r.topic === '공부' ? '다른 앱이나 창으로 가면 자동으로 멈춰요' : `다른 앱을 써도 이어져요. ${r.check}분마다 확인해요`) : my?.linked ? '움직인 만큼 자동으로 더해지고 있어요' : r.only ? (me.user?.ready || (IPHONE && !(TRY() && SHORT.includes(r.metric))) ? '' : '가입한 뒤 연결할 수 있어요') : me.user?.ready ? '보탠 기록은 내 계정에 남아요' : '가입하지 않아도 바로 할 수 있어요') : `방은 ${nice(r.closeDay)}에 닫히고 결과만 남아요`)));
+  if (was !== r.total) tween(app.querySelector('.big'), was, r.total, (v) => s1(Math.round(v)));
+  if (side === 'rank' && r.ranks.length) rank.update(r, my);
+  scrollTo(0, scroll); clock.sync();
   if (focus) document.querySelector(`[data-key="${CSS.escape(focus)}"]`)?.focus({ preventScroll: true });
 }
+/* ---------- 움직이는 순위 ---------- */
+let shown = null;
+const CALM = matchMedia('(prefers-reduced-motion: reduce)');
+function tween(node, from, to, say, ms = 900) {
+  if (!node) return; cancelAnimationFrame(node.raf || 0); if (CALM.matches || from === to || document.hidden) { node.textContent = say(to); return; }
+  const t0 = performance.now(), step = (t) => { const p = Math.min(1, Math.max(0, (t - t0) / ms)), e = 1 - (1 - p) ** 3; node.textContent = say(p < 1 ? from + (to - from) * e : to); if (p < 1) node.raf = requestAnimationFrame(step); };
+  node.textContent = say(from); node.raf = requestAnimationFrame(step);
+}
+const part = (p) => (p >= 99.95 || p === 0 ? Math.round(p) : p >= 0.1 ? p.toFixed(1) : p.toFixed(2)) + '%';
+const rank = {
+  el: h('ol', { class: 'ranks' }), id: '', rows: new Map(), busy: 0, wait: 0, late: false,
+  update(r, my) {
+    if (this.id !== r.id) { this.id = r.id; this.rows.clear(); this.el.replaceChildren(); this.mine = null; }
+    const list = my?.row && !r.ranks.some((x) => x.member === my.id) ? [...r.ranks, my.row] : r.ranks, fresh = !this.rows.size;
+    const from = new Map([...this.rows].map(([k, v]) => [k, v.li.getBoundingClientRect().top])), old = [...this.rows.keys()], host = my && my.id === r.hostId, moved = [];
+    list.forEach((x, i) => {
+      let v = this.rows.get(x.member); const own = my && x.member === my.id, place = x === my?.row ? my.rank : 1 + r.ranks.filter((y) => y.amount > x.amount).length, pct = r.total ? (x.amount / r.total) * 100 : 0;
+      if (!v) {
+        v = { amount: 0, pct: 0, no: h('b', { class: 'no' }), face: h('span', {}), nick: h('b', {}), tags: h('span', {}), sum: h('span', { class: 'sum1' }), bar: h('i', {}), pct1: h('span', { class: 'pct' }), note: h('p', { class: 'soft tiny' }), acts: h('div', { class: 'acts' }) };
+        v.li = h('li', {}, v.no, v.face, h('div', { class: 'body' }, h('div', { class: 'line1' }, h('span', { class: 'name' }, v.nick, v.tags), v.sum), h('div', { class: 'line2' }, h('div', { class: 'gauge', 'aria-hidden': 'true' }, v.bar), v.pct1), v.note), v.acts); this.rows.set(x.member, v);
+      }
+      v.li.className = own ? 'own' : ''; v.no.textContent = place; v.no.setAttribute('aria-label', place + '위'); v.nick.textContent = x.nick; if (v.f !== x.face + x.nick) { v.f = x.face + x.nick; v.face.replaceChildren(faceOf(x.face, x.nick)); }
+      v.tags.replaceChildren(...[x.on ? h('span', { class: 'tag live' }, '재는 중') : null, x.src === 'health' ? h('span', { class: 'tag' }, '건강 앱') : x.src === 'short' ? h('span', { class: 'tag' }, '단축어') : null].filter(Boolean)); v.note.textContent = x.note || ''; v.note.hidden = !x.note;
+      v.acts.replaceChildren(...[own || host ? h('button', { class: 'del', 'data-key': 'l' + x.member, 'aria-label': `${x.nick}님 기록 내역`, onclick: () => logBox(r, x.member) }, '내역') : null, own ? null : h('button', { 'data-key': 'c' + x.member, 'aria-label': `${x.nick}님 응원하기, 지금 ${x.cheers}번`, onclick: () => act(`/${r.id}/records/${encodeURIComponent(x.id)}/cheer`, 'POST') }, '응원' + (x.cheers ? ' ' + x.cheers : ''))].filter(Boolean));
+      v.want = { amount: x.amount, pct }; if (this.el.children[i] !== v.li) this.el.insertBefore(v.li, this.el.children[i] || null);
+    });
+    for (const [k, v] of this.rows) if (!list.some((x) => x.member === k)) { v.li.remove(); this.rows.delete(k); }
+    this.el.classList.toggle('far', Boolean(my?.row && list.at(-1) === my.row));
+    list.forEach((x, i) => {
+      const v = this.rows.get(x.member); tween(v.sum, v.amount, x.amount, (n) => say(Math.round(n), r)); tween(v.pct1, v.pct, v.want.pct, part); v.amount = x.amount; v.pct = v.want.pct; v.bar.getBoundingClientRect(); v.bar.style.width = v.want.pct + '%';
+      if (fresh || CALM.matches || document.hidden) return; const was = old.indexOf(x.member), dy = was < 0 ? 40 : from.get(x.member) - v.li.getBoundingClientRect().top; if (!dy && was === i) return;
+      if (was < 0) v.li.animate([{ opacity: 0, transform: 'translateY(24px)' }, { opacity: 1, transform: 'none' }], { duration: 600, easing: 'cubic-bezier(.2,.8,.2,1)' });
+      else if (i < was) moved.push([v, dy, was - i]);
+      else if (dy) v.li.animate([{ transform: `translateY(${dy}px)` }, { transform: `translateY(${dy}px)`, offset: 0.28 }, { transform: 'translateY(6px)', offset: 0.85 }, { transform: 'none' }], { duration: 1000, easing: 'ease-in-out' });
+    });
+    // 올라가는 사람은 떠올라서 앞사람을 넘어간 뒤 내려앉습니다
+    for (const [v, dy, n] of moved) {
+      v.li.classList.add('rise'); const up = h('span', { class: 'up' }, `▲${n}`); v.no.after(up); setTimeout(() => up.remove(), 3200);
+      const a = v.li.animate([{ transform: `translateY(${dy}px) scale(1)` }, { transform: `translateY(${dy}px) scale(1.05)`, offset: 0.2 }, { transform: 'translateY(-8px) scale(1.05)', offset: 0.78 }, { transform: 'translateY(0) scale(1.02)', offset: 0.9 }, { transform: 'none' }], { duration: 1250, easing: 'cubic-bezier(.45,.05,.3,1)' }); a.finished.catch(() => {}).then(() => v.li.classList.remove('rise'));
+    }
+    if (moved.length) this.busy = performance.now() + 1300;
+    if (my?.rank && this.mine && my.rank < this.mine) toast(`${my.rank}위로 올라갔어요`); if (my?.rank) this.mine = my.rank;
+  },
+};
+/* 한 사람의 기록 내역: 날짜별로 보고, 잘못 보탠 것을 지웁니다 */
+async function logBox(r, member) {
+  let d; try { d = await api(`/${r.id}/log/${member}`); } catch (e) { return toast(e.message); }
+  const SRC = { timer: '타이머', health: '건강 앱', short: '단축어', hand: '' }, box = h('dialog', { 'aria-labelledby': 'gt', onclose: () => box.remove() }, h('div', { class: 'step' }, h('h2', { id: 'gt' }, `${d.nick}님의 기록`), h('button', { class: 'text plain', onclick: () => box.close() }, '닫기')), h('p', { class: 'soft small' }, `누적 ${say(d.records.reduce((n, x) => n + x.amount, 0), r)}`),
+    h('ul', { class: 'rows' }, d.records.map((x) => h('li', {}, h('div', { class: 'body' }, h('div', {}, h('b', {}, nice(x.day)), ' ' + say(x.amount, r) + ' ', SRC[x.src] ? h('span', { class: 'tag' }, SRC[x.src]) : null), x.note ? h('div', { class: 'soft tiny' }, x.note) : null), x.can ? h('div', { class: 'acts' }, h('button', { class: 'del', 'aria-label': `${nice(x.day)} ${say(x.amount, r)} 기록 지우기`, onclick: () => { box.close(); remove({ ...x, nick: d.nick }); } }, '지우기')) : null))), h('p', { class: 'soft tiny' }, '내 기록은 보탠 지 24시간 안에 지울 수 있어요'));
+  document.body.append(box); box.showModal();
+}
+
+/* ---------- 타이머 ----------
+ * 시간은 서버가 잽니다. 화면은 서버 시계에 맞춰 보여 주고 1분마다 살아 있다고 알립니다 */
+const APP = Number(navigator.userAgent.match(/forTimeApp\/(\d+)/)?.[1] || 0); // 2부터 화면 꺼짐과 앱 전환을 구분해 알려 줍니다
+const hms = (ms) => { const n = Math.max(0, Math.floor(ms / 1000)), z = (v) => String(v).padStart(2, '0'); return `${z(Math.floor(n / 3600))}:${z(Math.floor(n / 60) % 60)}:${z(n % 60)}`; };
+const clock = {
+  box: null, int: 0, beat: 0, rang: 0, why: '', lock: null, sound: null, sending: false,
+  get t() { return current?.me?.timer; }, get on() { return Boolean(this.t?.run); }, get study() { return current?.room.topic === '공부'; },
+  async send(cmd, more = {}) { const id = current.room.id, d = await api(`/${id}/timer`, 'POST', { cmd, ...more }); this.beat = Date.now(); if (current?.room.id === id) { const was = this.on; take(d); current.me = d.me; if (was && !this.on && !this.why && cmd !== 'stop') this.why = '답이 없거나 화면을 떠나 멈췄어요'; this.sync(); } return d; },
+  begin() {
+    this.why = ''; try { this.sound ||= new AudioContext(); this.sound.resume(); } catch { /* 소리 없이도 됩니다 */ }
+    const go = async (nick) => { try { await this.send('start', nick ? { nick } : {}); this.rang = 0; this.awake(); this.open(); } catch (e) { if (e.status === 401 && me.login) loginBox('/r/' + current.room.id); else toast(e.message); } };
+    if (current.me || me.user?.ready) return go();
+    const [b, n] = field('tnick', '닉네임', { maxlength: 10, value: store.get('ft.nick') || '' }), d = h('dialog', { onclose: () => d.remove(), 'aria-label': '닉네임 적기' }, h('form', { novalidate: true, onsubmit: (e) => { e.preventDefault(); const v = n.value.trim(); if (!v) return n.focus(); store.set('ft.nick', v); d.close(); go(v); } }, b, h('button', { class: 'cta' }, '타이머 시작'))); document.body.append(d); d.showModal(); n.focus();
+  },
+  async end() { const m0 = this.t ? this.elapsed() : 0; this.why = ''; try { await this.send('stop'); this.box?.close(); toast(`${hms(m0)} 재고 멈췄어요`); } catch (e) { toast(e.message); } },
+  elapsed() { const t = this.t; return Math.min(nowS(), t.due) - t.start; },
+  total() { const t = this.t, m = (current.me.mine || 0) * 60000 + (t?.carry || 0); return this.on ? m + Math.max(0, Math.min(nowS(), t.due) - t.last) : m; },
+  // 공부 방에서 다른 앱이나 창으로 갔을 때. 응답을 기다리지 않고 바로 알립니다
+  away() {
+    if (!this.on || !this.study) return; const id = current.room.id; current.me = { ...current.me, timer: { ...this.t, run: null, carry: this.t.carry + Math.max(0, Math.min(nowS(), this.t.due) - this.t.last) } }; this.why = '다른 화면으로 가서 멈췄어요';
+    fetch(`/api/rooms/${id}/timer`, { method: 'POST', keepalive: true, headers: { 'x-device': device, 'content-type': 'application/json' }, body: JSON.stringify({ cmd: 'stop' }) }).then((r) => r.json()).then((d) => { if (current?.room.id === id && d.room) { skew = d.room.now - Date.now(); take(d); } }).catch(() => {}); this.sync(); this.open();
+  },
+  dark() { if (this.on && this.study) this.send('lock').catch(() => {}); },
+  back() { if (this.on) { this.awake(); this.send('beat').catch(() => {}); } },
+  async awake() { try { if (HEALTH) { if (APP > 1) await HEALTH('awake', { on: true }); } else if (!this.lock || this.lock.released) this.lock = await navigator.wakeLock?.request('screen'); } catch { /* 화면이 꺼질 수 있습니다 */ } },
+  rest() { if (HEALTH && APP > 1) HEALTH('awake', { on: false }).catch(() => {}); this.lock?.release?.().catch(() => {}); this.lock = null; },
+  ring() { try { const c = this.sound; if (c) [0, 0.25, 0.5].forEach((d) => { const o = c.createOscillator(), g = c.createGain(); o.frequency.value = 880; g.gain.setValueAtTime(0.18, c.currentTime + d); g.gain.exponentialRampToValueAtTime(0.001, c.currentTime + d + 0.2); o.connect(g).connect(c.destination); o.start(c.currentTime + d); o.stop(c.currentTime + d + 0.2); }); navigator.vibrate?.([200, 100, 200]); } catch { /* 소리 없이 */ } },
+  sync() { if (this.on && !this.int) { this.beat ||= Date.now(); this.int = setInterval(() => this.tick(), 500); } if (!this.on && this.int) { clearInterval(this.int); this.int = 0; this.rest(); } this.tick(); },
+  stop() { clearInterval(this.int); this.int = 0; this.rest(); this.box?.close(); this.why = ''; },
+  tick() {
+    if (this.on) {
+      const wait = nowS() >= this.t.due; if (wait && this.rang !== this.t.due) { this.rang = this.t.due; this.ring(); this.open(); }
+      if (!this.sending && (Date.now() - this.beat > 60000 || (nowS() > this.t.end && Date.now() - this.beat > 3000)) && !document.hidden) { this.sending = true; this.send('beat').catch(() => { this.beat = Date.now() - 45000; }).finally(() => { this.sending = false; }); }
+      const c = document.querySelector('[data-key="clock"]'); if (c) c.textContent = `재는 중 ${hms(this.elapsed())}`;
+    }
+    this.draw();
+  },
+  open() {
+    if (this.box || !current) return this.draw(); const p = this.p = { title: h('p', { class: 'tt' }), time: h('strong', { class: 'tbig', role: 'timer' }), sum: h('p', { class: 'tsum' }), ask: h('div', { class: 'task', role: 'alert' }), note: h('p', { class: 'tnote' }), main: h('button', { class: 'cta', onclick: () => (this.on ? this.end() : this.begin()) }), sub: h('button', { class: 'text', onclick: () => this.box.close() }) };
+    p.left = h('span', {}); p.ask.append(h('b', {}, ({ 공부: '아직 공부하고 있나요?', 독서: '아직 읽고 있나요?' })[current.room.topic] || '아직 하고 있나요?'), p.left, h('button', { class: 'cta', onclick: async (e) => { e.target.disabled = true; try { await this.send('check'); } catch (x) { toast(x.message); } e.target.disabled = false; } }, '네, 계속해요'));
+    const d = this.box = h('dialog', { class: 'clock', 'aria-label': '타이머', onclose: () => { d.remove(); if (this.box === d) this.box = null; }, oncancel: (e) => { if (this.on && this.study) e.preventDefault(); } }, p.title, p.time, p.sum, p.ask, p.note, h('div', { class: 'tfoot' }, p.main, p.sub)); document.body.append(d); d.showModal(); this.draw();
+  },
+  draw() {
+    const p = this.p; if (!this.box || !current) return; const set = (n, t) => { if (n.textContent !== t) n.textContent = t; }, on = this.on, wait = on && nowS() >= this.t.due;
+    set(p.title, on ? current.room.name : this.why || '타이머가 멈췄어요'); if (on) this.shownTime = hms(this.elapsed()); set(p.time, this.shownTime || '00:00:00'); set(p.sum, `내 누적 ${hms(this.total())}`); p.ask.hidden = !wait; if (wait) set(p.left, `${hms(this.t.end - nowS()).slice(3)} 안에 답하지 않으면 멈춰요`);
+    set(p.note, !on ? '이어서 하려면 버튼을 눌러 주세요' : this.study ? (APP > 1 ? '화면은 꺼도 괜찮아요. 다른 앱으로 가면 자동으로 멈춰요.' : '다른 앱이나 창으로 가면 자동으로 멈춰요. 웹에서는 화면을 직접 꺼도 멈추니 이대로 켜 두세요.') : `다른 앱을 써도 이어져요. ${current.room.check}분마다 확인할게요.`);
+    set(p.main, on ? '멈추기' : '이어서 하기'); set(p.sub, on ? '화면 닫기' : '방으로 돌아가기'); p.sub.hidden = on && this.study;
+  },
+};
+document.addEventListener('visibilitychange', () => { if (document.hidden) { if (APP < 2) clock.away(); } else clock.back(); });
+addEventListener('pagehide', () => { if (APP < 2) clock.away(); });
+/* 컴퓨터에서는 창이 가려지지 않아도 다른 창을 누르면 바뀐 것으로 봅니다 */
+addEventListener('blur', () => { if (matchMedia('(hover: hover) and (pointer: fine)').matches) setTimeout(() => { if (!document.hasFocus()) clock.away(); }, 150); });
+
 /* ---------- 건강 앱 ---------- */
 const KIND = { run: ['달리기 거리', '달리기 운동만 더하고 걷기는 빼요'], walk: ['움직인 거리', '걷고 뛴 거리를 하루 단위로 더해요'], steps: ['걸음 수', '하루 걸음을 더해요'], floors: ['오른 층수', '하루에 오른 층을 더해요'] };
 /* 앱 안에서만 있는 통로입니다. 웹 브라우저는 건강 앱을 읽을 수 없습니다 */
 const HEALTH = (() => {
   const port = window.ForTimeNative; if (!port) return null;
   const wait = new Map(); let n = 0;
-  port.onmessage = (e) => { let m; try { m = JSON.parse(e.data); } catch { return; } if (m.event === 'resume') { sync(false); return; } const f = wait.get(m.id); if (f) { wait.delete(m.id); m.error ? f[1](new Error(m.error)) : f[0](m); } };
+  port.onmessage = (e) => { let m; try { m = JSON.parse(e.data); } catch { return; } if (m.event === 'resume') { clock.back(); sync(false); return; } if (m.event === 'leave') { if (m.off) clock.dark(); else clock.away(); return; } const f = wait.get(m.id); if (f) { wait.delete(m.id); m.error ? f[1](new Error(m.error)) : f[0](m); } };
   return (cmd, more = {}) => new Promise((ok, no) => { const id = ++n; wait.set(id, [ok, no]); port.postMessage(JSON.stringify({ id, cmd, ...more })); });
 })();
+const ANDROID = /Android/.test(navigator.userAgent) && !HEALTH;
 const IPHONE = /iPhone/.test(navigator.userAgent) && !HEALTH, SHORT = ['walk', 'steps', 'floors'];
 /* 단축어 연결은 시험용이라 이미 연결한 사람에게만 보입니다. 새로 시험하려면 /connect/방코드 를 엽니다 */
 const TRY = () => IPHONE && Object.keys(me.user?.links || {}).some((k) => SHORT.includes(k));
 function healthCard(r, my) {
+  if (ANDROID && r.metric && r.phase !== 'ended' && !my?.linked) return h('section', { class: 'pad' }, h('div', { class: 'note health' }, h('div', {}, h('b', {}, `${KIND[r.metric][0]} 자동으로 보태기`), h('p', { class: 'tiny' }, '갤럭시 시험 앱을 설치하면 삼성 헬스 기록이 저절로 더해져요')), h('a', { class: 'text link', href: '/galaxy' }, '앱 받기')));
   if (!r.metric || r.phase === 'ended' || (!HEALTH && !TRY() && !my?.linked)) return null;
   if (IPHONE && !my?.linked) {
     if (!SHORT.includes(r.metric)) return null;
@@ -401,7 +529,7 @@ function healthCard(r, my) {
     h('button', { class: 'text', 'data-key': 'health', onclick: () => (on ? unlink(r) : linkUp(r)) }, on ? '끄기' : '켜기')), on && IPHONE && SHORT.includes(r.metric) ? h('p', { class: 'mid' }, h('a', { class: 'text link', href: '/connect/' + r.id }, '단축어 설정 보기')) : null);
 }
 async function linkUp(r) {
-  if (!me.user?.ready) { location.href = '/auth/kakao?next=' + encodeURIComponent('/r/' + r.id); return; }
+  if (!me.user?.ready) return loginBox('/r/' + r.id);
   if (!HEALTH) return go('/connect/' + r.id);
   try {
     const st = await HEALTH('status', { metric: r.metric });
@@ -492,7 +620,7 @@ function add() {
     try {
       const data = await api(`/${r.id}/records`, 'POST', { id, amount, nick: nick.value, note: note.value, day: day.value });
       if (!me.user?.ready) store.set('ft.nick', nick.value.trim()); d.close(); current = { ...data, live: current.live }; after(data, amount, Math.max(0, data.room.total - amount), before);
-    } catch (x) { err.textContent = x.message; busy = btn.disabled = false; if (x.status === 401 && me.login) btn.replaceWith(kakao('/r/' + r.id)); }
+    } catch (x) { err.textContent = x.message; busy = btn.disabled = false; if (x.status === 401 && me.login) btn.replaceWith(joins('/r/' + r.id)); }
   } },
   h('div', { class: 'step' }, h('h2', { id: 'at' }, '얼마나 보탤까요?'), h('button', { type: 'button', class: 'text', style: null, onclick: () => d.close() }, '닫기')),
   h('div', {}, h('div', { class: 'step' }, h('button', { type: 'button', 'aria-label': `${steps[0]}${unit} 줄이기`, onclick: () => bump(-steps[0]) }, '−'), h('div', {}, n, h('span', {}, unit)), h('button', { type: 'button', 'aria-label': `${steps[0]}${unit} 늘리기`, onclick: () => bump(steps[0]) }, '+')), hint,
@@ -504,7 +632,7 @@ function add() {
 
 /* ---------- 보탠 직후 ---------- */
 function after({ room: r, me: my }, amount, before) {
-  const signup = me.login && !me.user?.ready ? h('div', { class: 'join' }, h('h2', {}, '이 기록을 내 것으로 남길까요?'), h('p', { class: 'soft small' }, my.left ? `가입 전에는 이 방에 ${my.left}번 더 보탤 수 있어요` : '가입하면 다음에도 계속 보탤 수 있어요'), kakao('/r/' + r.id)) : null;
+  const signup = me.login && !me.user?.ready ? h('div', { class: 'join' }, h('h2', {}, '이 기록을 내 것으로 남길까요?'), h('p', { class: 'soft small' }, my.left ? `가입 전에는 이 방에 ${my.left}번 더 보탤 수 있어요` : '가입하면 다음에도 계속 보탤 수 있어요'), joins('/r/' + r.id)) : null;
   const part = (amount / r.goal) * 100, pct = part >= 1 ? Math.floor(part) + '%' : part >= 0.1 ? part.toFixed(1) + '%' : '조금';
   const hit = before < r.goal && r.total >= r.goal, back = () => { paint(); scrollTo(0, 0); };
   const card = `${r.name}, 지금 ${say(r.total, r)}! 같이 채워요`;
@@ -526,13 +654,13 @@ function after({ room: r, me: my }, amount, before) {
 function result(r) {
   leave(); const ok = r.total >= r.goal;
   show(top(), h('div', { class: 'pad mid' }, h('br'), h('p', {}, r.name), h('h1', { class: 'big long' }, ok ? `${say(r.goal, r)} 달성` : `${say(r.total, r)}까지 왔어요`)), h('div', { class: 'pad' }, h('br'), clover(248, `네잎클로버가 ${Math.floor(share(r) * 100)}퍼센트 채워진 모습`, share(r))),
-    h('div', { class: 'pad mid' }, h('br'), h('h2', {}, `${r.people}명이 함께 ${say(r.total, r)} 채웠어요`), h('p', { class: 'soft small' }, '방은 닫혔고 기록과 닉네임은 지웠어요')),
+    h('div', { class: 'pad mid' }, h('br'), h('h2', {}, `${r.people.toLocaleString('ko-KR')}명이 함께 ${say(r.total, r)} 채웠어요`), h('p', { class: 'soft small' }, '방은 닫혔고 기록과 닉네임은 지웠어요')),
     h('div', { class: 'foot' }, h('a', { class: 'cta', href: '/new' }, '새 방 만들기')));
   if (ok) app.className = 'done';
 }
 
 /* ---------- 가입과 내 정보 ---------- */
-const MSG = { off: '로그인은 아직 준비 중이에요', again: '시간이 지났어요. 다시 시작해 주세요', cancel: '로그인을 취소했어요', fail: '로그인하지 못했어요. 다시 시도해 주세요', other: '지금 쓰는 계정과 다른 카카오 계정이에요', bye: '탈퇴했어요. 이름과 한마디를 지웠어요' };
+const MSG = { off: '로그인은 아직 준비 중이에요', again: '시간이 지났어요. 다시 시작해 주세요', cancel: '로그인을 취소했어요', fail: '로그인하지 못했어요. 다시 시도해 주세요', other: '지금 쓰는 계정과 다른 계정이에요', bye: '탈퇴했어요. 이름과 한마디를 지웠어요' };
 function welcome() {
   document.title = '시작하기, forTime'; if (!me.user) return go('/', true);
   const q = new URLSearchParams(location.search).get('next') || '/', next = /^\/(r\/[0-9A-Z]{8}|me|new|find)?$/.test(q) ? q : '/'; if (me.user.ready) return go(next, true);
@@ -546,7 +674,7 @@ function welcome() {
 function mine() {
   document.title = '내 정보, forTime'; if (!me.user?.ready) return go('/', true);
   const [nickBox, nick] = field('mnick', '닉네임', { maxlength: 10, value: me.user.nick }, '들어간 방에도 바로 새 이름으로 바뀌어요'), links = Object.entries(me.user.links);
-  const bye = () => { const d = h('dialog', { 'aria-labelledby': 'bt', onclose: () => d.remove() }, h('h2', { id: 'bt' }, '탈퇴할까요?'), h('p', { class: 'soft' }, '방의 합계는 남고, 내 이름과 한마디는 지워져요. 확인을 위해 카카오 로그인을 한 번 더 해요. 되돌릴 수 없어요.'), h('br'),
+  const bye = () => { const d = h('dialog', { 'aria-labelledby': 'bt', onclose: () => d.remove() }, h('h2', { id: 'bt' }, '탈퇴할까요?'), h('p', { class: 'soft' }, '방의 합계는 남고, 내 이름과 한마디는 지워져요. 확인을 위해 가입한 방법으로 로그인을 한 번 더 해요. 되돌릴 수 없어요.'), h('br'),
     h('button', { class: 'cta', onclick: async () => { try { location.href = (await call('/api/me/leave', 'POST')).to; } catch (e) { toast(e.message); } } }, '탈퇴하기'), h('p', { class: 'mid' }, h('button', { class: 'text', onclick: () => d.close() }, '계속 쓰기'))); document.body.append(d); d.showModal(); };
   const big = h('div', { class: 'bigface' }), grid = h('div', { class: 'faces', role: 'group', 'aria-label': '이모티콘 고르기' });
   const draw = () => { big.replaceChildren(faceOf(me.user.face, me.user.nick, 88)); grid.replaceChildren(...FACES.map((f) => h('button', { type: 'button', 'aria-label': f, 'aria-pressed': String(me.user.face === 'e:' + f), onclick: () => save({ nick: me.user.nick, face: f }) }, f))); };
@@ -554,13 +682,22 @@ function mine() {
   draw();
   show(top(), h('div', { class: 'pad narrow' }, h('h1', {}, '내 정보')), h('section', { class: 'pad narrow mid' }, big, h('button', { class: 'text', onclick: async () => { const [f] = await pickFile(false); if (!f) return; try { await save(await shrink(f, 160, 50000, true)); } catch (e) { toast(e.message); } } }, '사진 고르기'), h('button', { class: 'text soft', onclick: () => save({ nick: me.user.nick, face: '' }) }, '기본으로'), h('p', { class: 'soft tiny' }, '사진이나 아래 이모티콘으로 나를 나타낼 수 있어요'), grid, h('br')),
     h('form', { class: 'pad narrow', novalidate: true, onsubmit: (e) => { e.preventDefault(); save({ nick: nick.value }); } }, nickBox, h('button', { class: 'cta line', type: 'submit' }, '닉네임 바꾸기')),
-    h('section', { class: 'pad narrow' }, h('br'), h('h2', {}, '건강 앱 연결'), links.length ? h('ul', { class: 'my' }, links.map(([k, id]) => h('li', {}, h('a', { href: '/r/' + id }, h('span', {}, KIND[k][0]), h('span', { class: 'soft small' }, me.user.rooms.find((x) => x.id === id)?.name || '연결된 방'))))) : h('p', { class: 'soft small' }, HEALTH ? '달리기, 걷기, 계단 방에서 켤 수 있어요' : IPHONE ? '아이폰 앱을 준비하고 있어요. 지금은 직접 적어서 보태 주세요.' : '갤럭시 시험 앱에서 켤 수 있어요')),
+    h('section', { class: 'pad narrow' }, h('br'), h('h2', {}, '건강 앱 연결'), links.length ? h('ul', { class: 'my' }, links.map(([k, id]) => h('li', {}, h('a', { href: '/r/' + id }, h('span', {}, KIND[k][0]), h('span', { class: 'soft small' }, me.user.rooms.find((x) => x.id === id)?.name || '연결된 방'))))) : h('p', { class: 'soft small' }, HEALTH ? '달리기, 걷기, 계단 방에서 켤 수 있어요' : IPHONE ? '아이폰 앱을 준비하고 있어요. 지금은 직접 적어서 보태 주세요.' : ['갤럭시 시험 앱에서 켤 수 있어요. ', h('a', { href: '/galaxy' }, '앱 받기')])),
     h('div', { class: 'foot' }, h('button', { class: 'text', onclick: async () => { await call('/api/me/out', 'POST').catch(() => {}); await whoami(); go('/'); } }, '로그아웃'), h('button', { class: 'text soft', onclick: bye }, '탈퇴')));
+}
+const APK = 'https://github.com/ddong7733770/fortime-rooms/releases/download/galaxy-test/forTime-test.apk';
+function galaxy() {
+  document.title = '갤럭시 시험 앱, forTime'; const li = (...x) => h('li', {}, ...x), b = (t) => h('b', {}, t);
+  show(top(), h('div', { class: 'pad doc narrow' }, h('h1', {}, '갤럭시 시험 앱'), h('p', { class: 'soft' }, '삼성 헬스의 걸음 수, 거리, 달리기, 층수가 방에 저절로 더해져요. 공부 타이머는 화면을 꺼도 이어져요.'),
+    h('section', {}, h('h2', {}, '1. 앱 설치하기'), h('ol', { class: 'steps' }, li('갤럭시에서 아래 ', b('앱 받기'), '를 눌러요.'), li('받은 파일을 열어 설치해요. 스토어에 없는 시험 앱이라 "출처를 알 수 없는 앱" 허용을 물을 수 있어요.'))),
+    h('section', {}, h('h2', {}, '2. 삼성 헬스와 잇기'), h('ol', { class: 'steps' }, li('삼성 헬스의 ', b('설정 > 헬스 커넥트'), '에서 걸음, 운동, 거리 쓰기를 켜요. 안드로이드 13 이하는 헬스 커넥트 앱을 먼저 설치해야 해요.'), li('forTime 앱에서 가입하고 걷기, 달리기, 계단 방으로 들어가요.'), li('방 맨 아래의 ', b('자동으로 보태기 > 켜기'), '를 누르고 읽기를 허용해요.'))),
+    h('p', { class: 'note' }, '켠 날의 기록부터 더해져요. 앱을 열 때마다 새 기록을 가져와요. 달리기 거리와 층수는 휴대폰에 따라 넘어오지 않을 수 있어요.'), h('br')),
+    h('div', { class: 'foot' }, h('a', { class: 'cta', href: APK, rel: 'noopener' }, '앱 받기'), h('p', { class: 'soft tiny' }, '갤럭시와 안드로이드 9 이상에서 쓸 수 있어요')));
 }
 function privacy() {
   document.title = '개인정보 안내, forTime'; const part = (t, ...p) => h('section', {}, h('h2', {}, t), ...p.map((x) => h('p', { class: 'small' }, x)));
   show(top(), h('div', { class: 'pad doc' }, h('h1', {}, '개인정보 안내'), h('p', { class: 'soft small' }, '시험판 안내예요. 정식 공개 전에 다듬어요.'),
-    part('저장하는 것', '닉네임, 대표 사진이나 이모티콘, 보탠 기록, 한마디, 응원, 게시판 글과 사진, 들어간 방 목록이에요.', '사진은 휴대폰에서 500KB보다 작게 줄여 올리고, 촬영 위치 같은 숨은 정보는 지워요. 사진은 그 방을 볼 수 있는 사람에게 보여요.', '카카오로 시작하면 카카오 회원번호를 되돌릴 수 없는 값으로 바꿔 같은 사람인지 알아보는 데만 써요. 카카오 닉네임은 처음 이름 칸을 채우는 데 써요. 이메일과 전화번호는 받지 않아요.'),
+    part('저장하는 것', '닉네임, 대표 사진이나 이모티콘, 보탠 기록, 한마디, 응원, 게시판 글과 사진, 들어간 방 목록이에요.', '사진은 휴대폰에서 500KB보다 작게 줄여 올리고, 촬영 위치 같은 숨은 정보는 지워요. 사진은 그 방을 볼 수 있는 사람에게 보여요.', '구글, 카카오, 네이버로 가입하면 회원번호를 되돌릴 수 없는 값으로 바꿔 같은 사람인지 알아보는 데만 써요. 그곳의 이름은 처음 닉네임 칸을 채우는 데 써요. 이메일과 전화번호는 저장하지 않아요.', '시간을 재는 방에서는 타이머를 켜고 멈춘 시각으로 하루 합계를 만들어요. 어떤 앱을 쓰는지는 알 수 없고 저장하지도 않아요.'),
     part('건강 앱을 연결하면', '연결한 방의 종류에 맞는 하루 합계 하나만 가져와요. 달리기 거리, 움직인 거리, 걸음 수, 오른 층수 중 하나예요.', '심박수, 체중, 수면, 이동 경로는 읽지 않아요. 가져온 숫자는 그 방 사람들에게 보이고, 광고에 쓰거나 팔지 않아요.', '아이폰 단축어로 연결하면 최근 이틀 기록의 값, 시작 시각, 출처(기기 이름)가 전송돼요. 하루 합계를 내는 데만 쓰고 저장하지 않아요.', '방이나 휴대폰 설정에서 언제든 끌 수 있어요.'),
     part('지우는 때', '방이 닫히면 그 방의 기록, 닉네임, 설명, 게시판, 사진을 지우고 합계만 남겨요. 방에서 나가거나 탈퇴하면 이름과 한마디, 내가 쓴 글과 사진을 지워요.'),
     part('같이할래요에 올리면', '방 이름, 주제, 설명과 방 사진, 진행률, 남은 자리, 방장 닉네임이 누구에게나 보여요. 기록, 한마디, 게시판은 함께하는 사람에게만 보여요.'),
@@ -573,10 +710,11 @@ function route() {
   document.querySelectorAll('dialog').forEach((d) => d.remove());
   const m = location.pathname.match(/^\/r\/([0-9A-Za-z]+)\/?$/);
   if (m) { const id = m[1].toUpperCase(); if (location.pathname !== '/r/' + id) history.replaceState(null, '', '/r/' + id); return room(id); }
-  leave(); current = null;
+  quit();
   const c = location.pathname.match(/^\/connect\/([0-9A-Z]{8})$/); if (c) return iphone(c[1]);
   if (location.pathname === '/new') return create();
   if (location.pathname === '/find') return find();
+  if (location.pathname === '/galaxy') return galaxy();
   if (location.pathname === '/me') return mine();
   if (location.pathname === '/welcome') return welcome();
   if (location.pathname === '/privacy') return privacy();
