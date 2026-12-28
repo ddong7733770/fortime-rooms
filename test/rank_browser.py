@@ -16,6 +16,7 @@ with sync_playwright() as p:
     g=person(); g.goto(B+'/r/'+i); expect(g.locator('.ranks li')).to_have_count(5); expect(g.locator('.dday')).to_have_text('D-3'); shot(g,'R1-room',1400,True)
     assert [x.split('\n')[0] for x in g.locator('.name').all_inner_texts()]==['민지','하린','도윤','서준','지우']
     g.locator('.ranks').scroll_into_view_if_needed(); add(i,dev[2],'도윤',6000); g.wait_for_selector('.rise'); g.wait_for_timeout(420); g.screenshot(path=f'{out}/R2-moving.png'); expect(g.locator('.name').first).to_contain_text('도윤'); expect(g.locator('.up')).to_have_text('▲2'); g.wait_for_timeout(1500); expect(g.locator('.pct').first).to_have_text('35.8%'); expect(g.locator('.sum1').first).to_have_text('11,200걸음'); w=g.evaluate("[...document.querySelectorAll('.gauge')].map(e=>e.firstChild.getBoundingClientRect().width/e.getBoundingClientRect().width)"); assert abs(w[0]-.358)<.01,w; expect(g.locator('.rise')).to_have_count(0)
+    z=person(); z.add_init_script('window.requestAnimationFrame=()=>0'); z.goto(B+'/r/'+i); expect(z.locator('.sum1').first).to_have_text('11,200걸음'); z.context.close()
     # 움직이는 중에 다른 소식이 와도 마지막 상태가 맞아야 합니다
     add(i,dev[4],'지우',12000); g.wait_for_timeout(250); add(i,dev[3],'서준',9000); g.wait_for_timeout(200); add(i,dev[0],'민지',9000); g.wait_for_timeout(3200)
     assert [x.split('\n')[0].replace('재는 중','') for x in g.locator('.name').all_inner_texts()]==['민지','지우','서준','도윤','하린'],g.locator('.name').all_inner_texts(); expect(g.locator('.big')).to_have_text('61,300걸음')

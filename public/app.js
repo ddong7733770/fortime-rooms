@@ -403,9 +403,11 @@ function paint() {
 let shown = null;
 const CALM = matchMedia('(prefers-reduced-motion: reduce)');
 function tween(node, from, to, say, ms = 900) {
-  if (!node) return; cancelAnimationFrame(node.raf || 0); if (CALM.matches || from === to || document.hidden) { node.textContent = say(to); return; }
+  if (!node) return; cancelAnimationFrame(node.raf || 0); clearTimeout(node.fix); if (CALM.matches || from === to || document.hidden) { node.textContent = say(to); return; }
   const t0 = performance.now(), step = (t) => { const p = Math.min(1, Math.max(0, (t - t0) / ms)), e = 1 - (1 - p) ** 3; node.textContent = say(p < 1 ? from + (to - from) * e : to); if (p < 1) node.raf = requestAnimationFrame(step); };
   node.textContent = say(from); node.raf = requestAnimationFrame(step);
+  // 화면이 그려지지 않아 움직임이 멈춰도 마지막 숫자는 꼭 맞춥니다
+  node.fix = setTimeout(() => { cancelAnimationFrame(node.raf); node.textContent = say(to); }, ms + 150);
 }
 const part = (p) => (p >= 99.95 || p === 0 ? Math.round(p) : p >= 0.1 ? p.toFixed(1) : p.toFixed(2)) + '%';
 const rank = {
