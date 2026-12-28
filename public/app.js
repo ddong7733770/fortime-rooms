@@ -281,7 +281,7 @@ function describe(r) {
 let side = 'rank';
 const board = {
   el: h('div', { class: 'board' }), id: '', count: -1, rows: [], more: false, turn: 0,
-  open(r) { if (this.id !== r.id) { this.id = r.id; this.count = -1; this.rows = []; this.el.replaceChildren(h('p', { class: 'soft mid' }, h('br'), '글을 불러오고 있어요')); } if (this.count !== r.posts) { this.count = r.posts; this.load(); } },
+  open(r) { if (this.id !== r.id) { this.id = r.id; this.count = -1; this.rows = []; this.el.replaceChildren(h('p', { class: 'soft mid' }, h('br'), '글을 불러오고 있어요')); } const n = r.posts + ':' + (r.fix || 0); if (this.count !== n) { this.count = n; this.load(); } },
   async load(before) {
     const id = this.id, t = ++this.turn; let d; try { d = await api(`/${id}/posts` + (before ? '?before=' + before : '')); } catch (e) { if (t === this.turn && !this.rows.length) this.el.replaceChildren(h('p', { class: 'soft mid' }, h('br'), e.message)); return; }
     if (t !== this.turn || id !== this.id) return; this.rows = before ? [...this.rows, ...d.posts] : d.posts; this.more = d.more; this.draw(d.now);
@@ -289,7 +289,7 @@ const board = {
   draw(now) {
     const id = this.id, when = (at) => { const m = Math.floor((now - at) / 60000); return m < 1 ? '방금' : m < 60 ? m + '분 전' : m < 1440 ? Math.floor(m / 60) + '시간 전' : nice(kst(at)); };
     const open = current?.room.phase !== 'closed', add = !open ? null : me.user?.ready ? h('button', { class: 'cta line', 'data-key': 'write', onclick: () => write(id) }, '글쓰기') : me.login ? h('button', { class: 'cta line', onclick: () => loginBox('/r/' + id) }, '가입하고 글쓰기') : null;
-    this.el.replaceChildren(add || '', this.rows.length ? h('ul', { class: 'posts' }, this.rows.map((p) => h('li', {}, faceOf(p.face, p.nick), h('div', { class: 'body' }, h('div', {}, h('b', {}, p.nick), ' ', h('span', { class: 'soft tiny' }, when(p.at))), p.text ? h('p', {}, p.text) : null, p.photo ? h('button', { class: 'shot', 'aria-label': `${p.nick}님이 올린 사진 크게 보기`, onclick: () => view(`/p/${id}/${p.photo}`, `${p.nick}님이 올린 사진`) }, h('img', { src: `/p/${id}/${p.photo}`, alt: '', loading: 'lazy' })) : null),
+    this.el.replaceChildren(add || '', this.rows.length ? h('ul', { class: 'posts' }, this.rows.map((p) => h('li', {}, faceOf(p.face, p.nick), h('div', { class: 'body' }, h('div', {}, h('b', {}, p.nick), ' ', h('span', { class: 'soft tiny' }, when(p.at) + (p.edited ? ', 관리자가 고침' : ''))), p.text ? h('p', {}, p.text) : null, p.photo ? h('button', { class: 'shot', 'aria-label': `${p.nick}님이 올린 사진 크게 보기`, onclick: () => view(`/p/${id}/${p.photo}`, `${p.nick}님이 올린 사진`) }, h('img', { src: `/p/${id}/${p.photo}`, alt: '', loading: 'lazy' })) : null),
       h('div', { class: 'acts' }, p.can ? h('button', { class: 'del', 'aria-label': `${p.nick}님 글 지우기`, onclick: () => ask('이 글을 지울까요?', '되돌릴 수 없어요.', '지우기', async () => { take(await api(`/${id}/posts/${p.id}`, 'DELETE')); }) }, '지우기') : me.user?.ready ? h('button', { class: 'del', 'aria-label': `${p.nick}님 글 신고하기`, onclick: () => ask('이 글을 신고할까요?', '신고가 쌓이면 보이지 않게 해요.', '신고하기', async () => { await api(`/${id}/posts/${p.id}/report`, 'POST'); toast('신고했어요. 알려 주셔서 고마워요'); }) }, '신고') : null)))) : h('p', { class: 'soft mid' }, h('br'), '아직 글이 없어요. 첫 인사를 남겨 보세요.'), this.more ? h('button', { class: 'cta line', onclick: () => this.load(this.rows.at(-1).id) }, '이전 글 더 보기') : '');
   },
 };
@@ -423,7 +423,7 @@ const rank = {
         v.li = h('li', {}, v.no, v.face, h('div', { class: 'body' }, h('div', { class: 'line1' }, h('span', { class: 'name' }, v.nick, v.tags), v.sum), h('div', { class: 'line2' }, h('div', { class: 'gauge', 'aria-hidden': 'true' }, v.bar), v.pct1), v.note), v.acts); this.rows.set(x.member, v);
       }
       v.li.className = own ? 'own' : ''; v.no.textContent = place; v.no.setAttribute('aria-label', place + '위'); v.nick.textContent = x.nick; if (v.f !== x.face + x.nick) { v.f = x.face + x.nick; v.face.replaceChildren(faceOf(x.face, x.nick)); }
-      v.tags.replaceChildren(...[x.on ? h('span', { class: 'tag live' }, '재는 중') : null, x.src === 'health' ? h('span', { class: 'tag' }, '건강 앱') : x.src === 'short' ? h('span', { class: 'tag' }, '단축어') : null].filter(Boolean)); v.note.textContent = x.note || ''; v.note.hidden = !x.note;
+      v.tags.replaceChildren(...[x.on ? h('span', { class: 'tag live' }, '재는 중') : null, x.src === 'health' ? h('span', { class: 'tag' }, '건강 앱') : x.src === 'short' ? h('span', { class: 'tag' }, '단축어') : null].filter(Boolean)); v.note.textContent = x.note ? x.note + (x.edited ? ' (관리자가 고침)' : '') : ''; v.note.hidden = !x.note;
       v.acts.replaceChildren(...[own || host ? h('button', { class: 'del', 'data-key': 'l' + x.member, 'aria-label': `${x.nick}님 기록 내역`, onclick: () => logBox(r, x.member) }, '내역') : null, own ? null : h('button', { 'data-key': 'c' + x.member, 'aria-label': `${x.nick}님 응원하기, 지금 ${x.cheers}번`, onclick: () => act(`/${r.id}/records/${encodeURIComponent(x.id)}/cheer`, 'POST') }, '응원' + (x.cheers ? ' ' + x.cheers : ''))].filter(Boolean));
       v.want = { amount: x.amount, pct }; if (this.el.children[i] !== v.li) this.el.insertBefore(v.li, this.el.children[i] || null);
     });
@@ -696,16 +696,34 @@ function galaxy() {
     h('p', { class: 'note' }, '켠 날의 기록부터 더해져요. 앱을 열 때마다 새 기록을 가져와요. 달리기 거리와 층수는 휴대폰에 따라 넘어오지 않을 수 있어요.'), h('br')),
     h('div', { class: 'foot' }, h('a', { class: 'cta', href: APK, rel: 'noopener' }, '앱 받기'), h('p', { class: 'soft tiny' }, '갤럭시와 안드로이드 9 이상에서 쓸 수 있어요')));
 }
+/* ---------- 관리자 ---------- */
+// 비밀번호는 서버에서 확인하고 이 기기에 저장하지 않습니다
+function enter() {
+  const pw = h('input', { id: 'apw', type: 'password', autocomplete: 'current-password', maxlength: 100 }), err = h('p', { class: 'err', role: 'alert' }), btn = h('button', { class: 'cta', type: 'submit' }, '입력');
+  const d = h('dialog', { 'aria-labelledby': 'aet', onclose: () => d.remove() }, h('form', { novalidate: true, onsubmit: async (e) => { e.preventDefault(); if (btn.disabled) return; err.textContent = ''; if (!pw.value) { err.textContent = '비밀번호를 적어 주세요'; return pw.focus(); } btn.disabled = true; try { await call('/api/admin/in', 'POST', { password: pw.value }); d.close(); go('/admin'); scrollTo(0, 0); } catch (x) { err.textContent = x.message; btn.disabled = false; pw.value = ''; pw.focus(); } } },
+    h('div', { class: 'step' }, h('h2', { id: 'aet' }, '관리자 로그인'), h('button', { type: 'button', class: 'text plain', onclick: () => d.close() }, '닫기')), h('div', {}, h('label', { for: 'apw' }, '비밀번호'), pw), err, btn)); document.body.append(d); d.showModal(); pw.focus();
+}
+async function office() {
+  show(top(), h('p', { class: 'pad soft', role: 'status' }, '관리자 화면을 불러오고 있어요')); const path = location.pathname;
+  try { const m = await import('/admin.js' + new URL(import.meta.url).search); if (location.pathname === path) m.admin({ h, call, show, top, go, ask, toast, say, faceOf, view, kst, enter }); } catch (e) { console.error(e); toast('관리자 화면을 불러오지 못했어요'); }
+}
+// 30분 넘게 쉬었다가 들어오거나 날이 바뀌면 방문으로 한 번 셉니다
+async function visited() {
+  const last = Number(store.get('ft.visit')) || 0, now = Date.now(); if (now - last < 1800000 && now >= last && kst(now) === kst(last)) { store.set('ft.visit', String(now)); return; }
+  try { await call('/api/visit', 'POST', { pad: navigator.maxTouchPoints > 1 }); store.set('ft.visit', String(now)); } catch { /* 통계는 없어도 됩니다 */ }
+}
 function privacy() {
   document.title = '개인정보 안내, forTime'; const part = (t, ...p) => h('section', {}, h('h2', {}, t), ...p.map((x) => h('p', { class: 'small' }, x)));
   show(top(), h('div', { class: 'pad doc' }, h('h1', {}, '개인정보 안내'), h('p', { class: 'soft small' }, '시험판 안내예요. 정식 공개 전에 다듬어요.'),
     part('저장하는 것', '닉네임, 대표 사진이나 이모티콘, 보탠 기록, 한마디, 응원, 게시판 글과 사진, 들어간 방 목록이에요.', '사진은 휴대폰에서 500KB보다 작게 줄여 올리고, 촬영 위치 같은 숨은 정보는 지워요. 사진은 그 방을 볼 수 있는 사람에게 보여요.', '구글, 카카오, 네이버로 가입하면 회원번호를 되돌릴 수 없는 값으로 바꿔 같은 사람인지 알아보는 데만 써요. 그곳의 이름은 처음 닉네임 칸을 채우는 데 써요. 이메일과 전화번호는 저장하지 않아요.', '시간을 재는 방에서는 타이머를 켜고 멈춘 시각으로 하루 합계를 만들어요. 어떤 앱을 쓰는지는 알 수 없고 저장하지도 않아요.'),
+    part('방문 통계', '몇 명이 왔는지 세려고 접속한 국가와 기기 종류(아이폰, 윈도우 PC 등)의 날짜별 숫자를 저장해요.', '같은 기기를 두 번 세지 않으려고 브라우저에 둔 무작위 값을 되돌릴 수 없게 바꿔 저장해요. 이름이나 기록과 잇지 않고, IP 주소는 통계에 저장하지 않아요.'),
     part('건강 앱을 연결하면', '연결한 방의 종류에 맞는 하루 합계 하나만 가져와요. 달리기 거리, 움직인 거리, 걸음 수, 오른 층수 중 하나예요.', '심박수, 체중, 수면, 이동 경로는 읽지 않아요. 가져온 숫자는 그 방 사람들에게 보이고, 광고에 쓰거나 팔지 않아요.', '아이폰 단축어로 연결하면 최근 이틀 기록의 값, 시작 시각, 출처(기기 이름)가 전송돼요. 하루 합계를 내는 데만 쓰고 저장하지 않아요.', '방이나 휴대폰 설정에서 언제든 끌 수 있어요.'),
     part('지우는 때', '방이 닫히면 그 방의 기록, 닉네임, 설명, 게시판, 사진을 지우고 합계만 남겨요. 방에서 나가거나 탈퇴하면 이름과 한마디, 내가 쓴 글과 사진을 지워요.'),
     part('같이할래요에 올리면', '방 이름, 주제, 설명과 방 사진, 진행률, 남은 자리, 방장 닉네임이 누구에게나 보여요. 기록, 한마디, 게시판은 함께하는 사람에게만 보여요.'),
+    part('운영자가 하는 일', '신고나 문제가 있는 글을 살피기 위해 운영자는 모든 방의 이름, 설명, 게시판, 한마디, 닉네임, 사진을 보고 고치거나 지울 수 있어요. 고친 게시판 글과 한마디에는 표시가 붙어요.'),
     part('맡기는 곳', '서버와 저장 공간은 Cloudflare를 써요. 정보가 해외 서버에 저장될 수 있어요.'),
     part('나이', '만 14세 미만은 가입할 수 없어요.'),
-    me.contact ? part('문의', me.contact) : null, h('br')));
+    me.contact ? part('문의', me.contact) : null, h('button', { class: 'text enter', onclick: enter }, '관리자 로그인')));
 }
 
 function route() {
@@ -720,6 +738,7 @@ function route() {
   if (location.pathname === '/me') return mine();
   if (location.pathname === '/welcome') return welcome();
   if (location.pathname === '/privacy') return privacy();
+  if (/^\/admin(\/|$)/.test(location.pathname)) return office();
   if (location.pathname !== '/') return show(top(), h('div', { class: 'pad' }, h('h1', {}, '없는 주소예요')), h('div', { class: 'foot' }, h('a', { class: 'cta', href: '/' }, '첫 화면으로')));
   home();
 }
@@ -727,6 +746,6 @@ addEventListener('popstate', route);
 whoami().then(() => {
   const m = new URLSearchParams(location.search).get('m');
   if (m) { history.replaceState(null, '', location.pathname); if (Object.hasOwn(MSG, m)) toast(MSG[m]); }
-  if (me.user && !me.user.ready && !['/welcome', '/privacy'].includes(location.pathname)) history.replaceState(null, '', '/welcome?next=' + encodeURIComponent(location.pathname));
-  route(); sync(false);
+  if (me.user && !me.user.ready && !/^\/(welcome|privacy|admin)/.test(location.pathname)) history.replaceState(null, '', '/welcome?next=' + encodeURIComponent(location.pathname));
+  route(); sync(false); visited();
 });

@@ -39,6 +39,7 @@ export class Account extends DurableObject {
       Object.assign(me, { nick, ready: true }); await this.save(me); return { ok: true, data: me };
     } catch (e) { if (e instanceof Problem) return { ok: false, status: e.status, error: e.message }; throw e; }
   }
+  async rename(nick, face) { const me = await this.load(); if (!me) return null; const old = me.face || ''; if (nick) me.nick = nick; if (face !== undefined) me.face = face; await this.save(me); return { old, me }; }
   async face(v) { const me = await this.load(); if (!me) return null; const old = me.face || ''; me.face = v; await this.save(me); return { old, me }; }
   async visit(id, name) {
     const me = await this.load(); if (!me || (me.rooms[0]?.id === id && me.rooms[0].name === name)) return;
@@ -109,6 +110,20 @@ export async function whoIs(req, env) {
   const d = await open(env, c); if (!d || d.k !== 'in') return null;
   const me = await account(env, d.id).get(); return me ? { id: d.id, ...me } : null;
 }
+/* ---------- 관리자 ----------
+ * 비밀번호는 코드에 두지 않고 Cloudflare Secret(ADMIN_PASSWORD)에서 읽습니다. 비밀번호를 바꾸면 이미 들어온 곳도 모두 나가집니다 */
+const mark = async (env, text) => sign((await keys(env)).person, 'admin:' + text);
+export const maskOf = async (env, text) => (await sign((await keys(env)).person, text)).slice(0, 32);
+export async function isAdmin(req, env) {
+  const c = cookies(req).ft_ad; if (!c || !env.ADMIN_PASSWORD) return false;
+  const d = await open(env, c); return Boolean(d && d.k === 'ad' && same(d.p, await mark(env, env.ADMIN_PASSWORD)));
+}
+const strict = (c) => c.replace('SameSite=Lax', 'SameSite=Strict');
+export async function adminIn(url, env, password) {
+  const p = await mark(env, env.ADMIN_PASSWORD); if (!same(p, await mark(env, String(password)))) return null;
+  return strict(cookie(url, 'ft_ad', await seal(env, { k: 'ad', p }, 12 * 3600), 12 * 3600));
+}
+export const adminOut = (url) => strict(cookie(url, 'ft_ad', '', 0));
 export const signOut = (url) => cookie(url, 'ft', '', 0);
 
 /* ---------- 로그인 ---------- */

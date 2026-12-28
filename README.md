@@ -104,3 +104,8 @@ http://localhost:8787 을 엽니다. 서버 시험은 다른 창에서 `npm test
 - `wrangler.jsonc`의 `NOINDEX`가 1이라 검색에 나오지 않습니다.
 - 가입 전에는 휴대폰 브라우저에 저장한 무작위 값으로 같은 사람인지 구분합니다.
 - 건강 앱 숫자는 휴대폰이 보내는 값입니다. 앱을 변조하면 속일 수 있어 하루 상한을 함께 둡니다. 상품을 걸기 전에는 앱 진위 확인(Play Integrity)을 붙여야 합니다.
+
+## 관리자
+개인정보 안내 맨 아래의 **관리자 로그인**으로 들어갑니다. 비밀번호는 코드에 적지 않고 Cloudflare의 Variables and Secrets에 `ADMIN_PASSWORD`를 **Secret**으로 넣습니다. 값을 바꾸면 들어와 있던 기기도 모두 나가집니다. 같은 곳에서 5번 틀리면 15분 잠깁니다.
+
+시험은 새 저장소로 `npm run dev:login`을 켠 뒤 `npm run test:admin`으로 합니다.

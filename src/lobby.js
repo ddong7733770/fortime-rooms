@@ -13,6 +13,7 @@ export class Lobby extends DurableObject {
       ON CONFLICT (id) DO UPDATE SET rev = excluded.rev, open = excluded.open, name = excluded.name, topic = excluded.topic, intro = excluded.intro, cap = excluded.cap, people = excluded.people, pct = excluded.pct, endDay = excluded.endDay WHERE excluded.rev > rooms.rev`,
       id, rev, r.open ? 1 : 0, r.name, r.topic, r.intro, r.cap, r.people, r.pct, r.endDay);
   }
+  async drop(id) { this.sql.exec('DELETE FROM rooms WHERE id = ?', id); }
   async find(f) {
     const today = dayOf(Date.now() + Number(this.env.TEST_SHIFT_MS || 0));
     this.sql.exec('DELETE FROM rooms WHERE endDay < ?', today);
